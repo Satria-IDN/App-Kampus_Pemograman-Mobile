@@ -30,6 +30,13 @@ class _AuthGateState extends State<AuthGate> {
     final userId = session['userId'];
     if (userId == null || userId.isEmpty) return null;
 
+    // Sesi berakhir otomatis setelah 30 hari; sesi lama diberi cap waktu hari ini
+    if (SessionService.isExpired(session['loginAt'])) {
+      await SessionService.clearSession();
+      return null;
+    }
+    await SessionService.stampLoginIfMissing();
+
     try {
       final row = await Supabase.instance.client
           .from('profiles')

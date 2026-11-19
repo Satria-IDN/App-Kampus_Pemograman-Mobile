@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import '../../../../core/services/local_notification_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/data/models/user_model.dart';
@@ -125,6 +126,8 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         _overview = data;
         _isLoadingOverview = false;
       });
+      // Selaraskan pengingat kuliah dan peringatan alpa dengan data terbaru
+      LocalNotificationService.instance.syncStudent(data);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -775,6 +778,43 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       const SizedBox(height: 12),
       ...alpaBody,
       const SizedBox(height: 14),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Pengingat & Notifikasi',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textDark),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Pengingat 15 menit sebelum kuliah dan peringatan saat alpa mencapai 2 kali. Tetap berbunyi walau aplikasi ditutup.',
+              style: TextStyle(fontSize: 11, color: AppColors.textGrey),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _testNotificationNow,
+                  icon: const Icon(Icons.notifications_active_outlined, size: 16),
+                  label: const Text('Uji sekarang', style: TextStyle(fontSize: 12)),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _testNotificationScheduled,
+                  icon: const Icon(Icons.alarm_add_rounded, size: 16),
+                  label: const Text('Uji dalam 1 menit', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 14),
       SizedBox(
         width: double.infinity,
         height: 46,
@@ -785,6 +825,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           ),
           onPressed: () async {
             final navigator = Navigator.of(context);
+            await LocalNotificationService.instance.cancelAll();
             await SessionService.clearSession();
             navigator.pushReplacement(
               MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -796,6 +837,28 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       ),
       const SizedBox(height: 20),
     ]);
+  }
+
+  Future<void> _testNotificationNow() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await LocalNotificationService.instance.showTest();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(backgroundColor: AppColors.badgeRed, content: Text('$e')));
+    }
+  }
+
+  Future<void> _testNotificationScheduled() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await LocalNotificationService.instance.scheduleTest(const Duration(minutes: 1));
+      messenger.showSnackBar(const SnackBar(
+        backgroundColor: AppColors.badgeGreen,
+        content: Text('Terjadwal 1 menit lagi. Tutup aplikasi sepenuhnya untuk membuktikannya.'),
+      ));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(backgroundColor: AppColors.badgeRed, content: Text('$e')));
+    }
   }
 
   Widget _buildDayPill(String day, int date, int weekday) {
