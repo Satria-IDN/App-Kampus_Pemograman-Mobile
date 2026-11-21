@@ -105,6 +105,7 @@ class SessionRosterRepositoryImpl implements SessionRosterRepository {
       sessionId: sessionId,
       courseName: (session['course_name'] ?? '-').toString(),
       sessionType: _normalizeType(session['session_type']?.toString()),
+      held: isActive || attendanceRows.isNotEmpty,
       isActive: isActive,
       startedAt: startedAt,
       entries: entries,

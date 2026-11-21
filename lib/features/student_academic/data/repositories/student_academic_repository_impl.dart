@@ -79,7 +79,10 @@ class StudentAcademicRepositoryImpl implements StudentAcademicRepository {
             default:
               alpa++;
           }
-        } else if (!isActive && _normalizeType(s['session_type']?.toString()) == 'reguler') {
+        } else if (!isActive &&
+            _normalizeType(s['session_type']?.toString()) == 'reguler' &&
+            _attendeeCount(s['attendance_logs']) > 0) {
+          // Sesi tertutup tanpa satu pun kehadiran dianggap tidak terlaksana (tidak dihitung).
           // Sesi sudah ditutup dan tidak ada presensi: alpa, kecuali ada
           // dispensasi disetujui untuk matkul dan tanggal sesi tersebut.
           final sessionTime = _parseTime(s['started_at'] ?? s['created_at']);
@@ -203,6 +206,15 @@ class StudentAcademicRepositoryImpl implements StudentAcademicRepository {
       default:
         return 'Alpa';
     }
+  }
+
+  /// Jumlah kehadiran pada sebuah sesi dari hasil embed `attendance_logs(count)`.
+  static int _attendeeCount(dynamic embed) {
+    if (embed is List && embed.isNotEmpty) {
+      final first = embed.first;
+      if (first is Map<String, dynamic>) return (first['count'] as num?)?.toInt() ?? 0;
+    }
+    return 0;
   }
 
   /// Nama sesi: "Judul Event (Mata Kuliah)" bila event punya judul, selain itu nama matkul.

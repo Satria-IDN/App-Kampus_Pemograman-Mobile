@@ -978,12 +978,14 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
               s.sessionType == 'reguler' ? '' : ' • ${SessionTypes.label(s.sessionType)}';
           final recap = s.isActive
               ? '${s.present} Hadir (sesi berlangsung)'
-              : (s.isEvent
-                  ? '${s.present} Hadir, ${s.excused} Izin, ${s.notAttended} tidak hadir (bukan alpa)'
-                  : '${s.present} Hadir, ${s.excused} Izin, ${s.alpa} Alpa');
+              : (!s.wasHeld
+                  ? 'Tidak ada yang hadir (tidak dihitung sebagai pertemuan)'
+                  : (s.isEvent
+                      ? '${s.present} Hadir, ${s.excused} Izin, ${s.notAttended} tidak hadir (bukan alpa)'
+                      : '${s.present} Hadir, ${s.excused} Izin, ${s.alpa} Alpa'));
           final pct = s.isActive
               ? 'Aktif'
-              : (s.enrolled > 0 ? '${s.percentage.toStringAsFixed(0)}% Kehadiran' : '-');
+              : (s.enrolled > 0 && s.wasHeld ? '${s.percentage.toStringAsFixed(0)}% Kehadiran' : '-');
 
           body.add(GestureDetector(
             onTap: () => _openRoster(s),

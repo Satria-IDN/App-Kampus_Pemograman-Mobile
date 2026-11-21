@@ -70,9 +70,13 @@ class LecturerSessionRecord {
   String get listTitle =>
       hasEventTitle ? '$eventTitle • $courseName' : '$courseName - Pertemuan $meetingNumber';
 
+  /// Sesi dianggap terlaksana bila masih aktif atau ada yang hadir.
+  /// Sesi tertutup tanpa satu pun kehadiran tidak dihitung (misalnya salah buka).
+  bool get wasHeld => isActive || present > 0;
+
   /// Mahasiswa yang tidak hadir setelah sesi ditutup (belum dihitung alpa).
   int get notAttended {
-    if (isActive) return 0;
+    if (isActive || !wasHeld) return 0;
     final a = enrolled - present - excused;
     return a < 0 ? 0 : a;
   }

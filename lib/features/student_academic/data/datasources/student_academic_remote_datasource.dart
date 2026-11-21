@@ -23,7 +23,7 @@ class StudentAcademicRemoteDataSource {
     if (courseIds.isEmpty) return [];
     final rows = await _db
         .from('class_sessions')
-        .select('id, course_id, course_code, course_name, room_name, session_type, event_title, is_active, started_at, created_at')
+        .select('id, course_id, course_code, course_name, room_name, session_type, event_title, is_active, started_at, created_at, attendance_logs(count)')
         .inFilter('course_id', courseIds)
         .order('created_at', ascending: false);
     return List<Map<String, dynamic>>.from(rows);

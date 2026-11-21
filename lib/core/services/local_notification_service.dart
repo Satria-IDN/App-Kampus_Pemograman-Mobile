@@ -207,8 +207,10 @@ class LocalNotificationService {
           NotificationDetails(android: _alpaDetails(body)),
         );
         await _storage.write(key: key, value: '${c.alpa}');
-      } else if (c.alpa < 2 && last != 0) {
-        await _storage.write(key: key, value: '0'); // pulih (misalnya dispensasi disetujui)
+      } else if (c.alpa < last) {
+        // Alpa turun (dispensasi disetujui, data uji dibersihkan): penanda ikut turun
+        // agar alarm bisa berbunyi lagi bila alpa naik kembali.
+        await _storage.write(key: key, value: '${c.alpa}');
       }
     }
 

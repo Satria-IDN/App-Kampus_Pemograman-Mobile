@@ -106,12 +106,20 @@ class _SessionRosterSheetState extends State<SessionRosterSheet> {
                   _summaryChip(
                     r.isActive
                         ? 'Belum hadir ${r.absentCount}'
-                        : (r.isEvent ? 'Tidak hadir ${r.absentCount}' : 'Alpa ${r.absentCount}'),
+                        : ((r.isEvent || !r.held) ? 'Tidak hadir ${r.absentCount}' : 'Alpa ${r.absentCount}'),
                     AppColors.badgeRed,
                   ),
                 ],
               ),
             ),
+            if (!r.held)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Text(
+                  'Tidak ada yang hadir pada sesi ini, jadi tidak dihitung sebagai pertemuan maupun alpa.',
+                  style: TextStyle(fontSize: 11, color: AppColors.badgeOrange),
+                ),
+              ),
             Flexible(
               child: r.entries.isEmpty
                   ? const Padding(
@@ -126,7 +134,7 @@ class _SessionRosterSheetState extends State<SessionRosterSheet> {
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                       itemCount: r.entries.length,
                       separatorBuilder: (context, index) => const SizedBox(height: 8),
-                      itemBuilder: (context, i) => _buildTile(r.entries[i], r.isEvent),
+                      itemBuilder: (context, i) => _buildTile(r.entries[i], r.isEvent || !r.held),
                     ),
             ),
           ],

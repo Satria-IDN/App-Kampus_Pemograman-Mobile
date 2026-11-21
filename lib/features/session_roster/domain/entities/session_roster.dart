@@ -30,6 +30,7 @@ class SessionRoster {
   final String courseName;
   final String sessionType; // reguler | workshop | kuliah_tamu
   final bool isActive;
+  final bool held; // false = sesi tertutup tanpa satu pun kehadiran (tidak dihitung)
   final DateTime? startedAt;
   final List<RosterEntry> entries;
 
@@ -37,6 +38,7 @@ class SessionRoster {
     required this.sessionId,
     required this.courseName,
     this.sessionType = 'reguler',
+    this.held = true,
     required this.isActive,
     this.startedAt,
     required this.entries,
