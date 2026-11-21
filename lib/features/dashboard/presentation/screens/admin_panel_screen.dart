@@ -918,7 +918,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   leading: const Icon(Icons.cloud_done_rounded, color: AppColors.badgeGreen),
                   title: const Text('Basis Data Supabase', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   subtitle: Text(
-                    '${_userProfiles.length} akun • $_roomsTotal ruangan terdaftar',
+                    '${_userProfiles.length} dd • $_roomsTotal ruangan terdaftar',
                     style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
                   ),
                   trailing: const Icon(Icons.check_circle_rounded, color: AppColors.badgeGreen, size: 18),

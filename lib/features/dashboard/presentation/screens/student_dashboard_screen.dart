@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import '../../../../core/services/background_sync.dart';
 import '../../../../core/services/local_notification_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -126,8 +127,9 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         _overview = data;
         _isLoadingOverview = false;
       });
-      // Selaraskan pengingat kuliah dan peringatan alpa dengan data terbaru
-      LocalNotificationService.instance.syncStudent(data);
+      // Selaraskan pengingat kuliah dan peringatan alpa dengan data terbaru,
+      // lalu aktifkan pengecekan berkala di latar belakang (aplikasi boleh tertutup)
+      LocalNotificationService.instance.syncStudent(data).then((_) => BackgroundSync.register());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -809,6 +811,11 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                   icon: const Icon(Icons.alarm_add_rounded, size: 16),
                   label: const Text('Uji dalam 1 menit', style: TextStyle(fontSize: 12)),
                 ),
+                OutlinedButton.icon(
+                  onPressed: _testBackgroundSync,
+                  icon: const Icon(Icons.sync_rounded, size: 16),
+                  label: const Text('Uji sinkron latar', style: TextStyle(fontSize: 12)),
+                ),
               ],
             ),
           ],
@@ -825,6 +832,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           ),
           onPressed: () async {
             final navigator = Navigator.of(context);
+            await BackgroundSync.cancel();
             await LocalNotificationService.instance.cancelAll();
             await SessionService.clearSession();
             navigator.pushReplacement(
@@ -855,6 +863,21 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       messenger.showSnackBar(const SnackBar(
         backgroundColor: AppColors.badgeGreen,
         content: Text('Terjadwal 1 menit lagi. Tutup aplikasi sepenuhnya untuk membuktikannya.'),
+      ));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(backgroundColor: AppColors.badgeRed, content: Text('$e')));
+    }
+  }
+
+  // Menjalankan pengecekan latar belakang sekali dalam ~10 detik, untuk membuktikan
+  // pengecekan berjalan walau aplikasi sudah ditutup.
+  Future<void> _testBackgroundSync() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await BackgroundSync.runOnce();
+      messenger.showSnackBar(const SnackBar(
+        backgroundColor: AppColors.badgeGreen,
+        content: Text('Pengecekan berjalan sekitar 10 detik lagi. Tutup aplikasi sepenuhnya.'),
       ));
     } catch (e) {
       messenger.showSnackBar(SnackBar(backgroundColor: AppColors.badgeRed, content: Text('$e')));

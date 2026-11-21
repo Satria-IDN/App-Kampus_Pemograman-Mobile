@@ -99,19 +99,34 @@ class LocalNotificationService {
       );
 
   /// Menyelaraskan semua jadwal notifikasi dengan data akademik terbaru mahasiswa.
-  /// Dipanggil setiap data dasbor selesai dimuat. Kegagalan tidak mengganggu aplikasi.
-  Future<void> syncStudent(StudentOverview overview) async {
+  /// Dipanggil saat dasbor memuat data ([interactive] = true) dan oleh tugas latar
+  /// belakang saat aplikasi tertutup ([interactive] = false, tanpa meminta izin).
+  /// Kegagalan tidak mengganggu aplikasi.
+  Future<void> syncStudent(StudentOverview overview, {bool interactive = true}) async {
     if (!isSupported) return;
     try {
       await init();
-      final granted = await requestPermissions();
-      if (!granted) return;
 
-      await _plugin.cancelAll();
+      final enabled = interactive
+          ? await requestPermissions()
+          : (await _android?.areNotificationsEnabled() ?? false);
+      if (!enabled) return;
+
+      await _cancelManagedPending();
       await _scheduleClassReminders(overview.schedules);
       await _handleAlpa(overview.courses);
     } catch (e) {
       debugPrint('Sinkronisasi notifikasi gagal: $e');
+    }
+  }
+
+  /// Membatalkan hanya jadwal yang dikelola sinkronisasi (pengingat kuliah dan
+  /// pengingat harian alpa). Notifikasi yang sedang tampil di bilah tidak ikut terhapus.
+  Future<void> _cancelManagedPending() async {
+    final pending = await _plugin.pendingNotificationRequests();
+    for (final p in pending) {
+      final managed = (p.id >= 100 && p.id < 3000) || p.id == _alpaDailyId;
+      if (managed) await _plugin.cancel(p.id);
     }
   }
 
