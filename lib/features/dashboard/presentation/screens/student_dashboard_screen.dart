@@ -847,6 +847,63 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     ]);
   }
 
+  // Keterangan saat pemindaian ditolak karena posisi terlalu jauh dari titik presensi
+  Future<void> _showOutOfRangeNotice(GeofenceResult r, double radius) async {
+    // Kegagalan bukan karena jarak (izin ditolak, GPS gagal, Mock GPS): pesan singkat saja
+    if (r.distanceInMeters < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.badgeRed,
+          content: Text(r.errorMessage ?? 'Presensi gagal diproses.'),
+        ),
+      );
+      return;
+    }
+
+    final over = r.distanceInMeters - radius;
+    final fmt = LocalNotificationService.formatDistance;
+
+    // Notifikasi sistem, supaya keterangan tetap terbaca bila layar ditinggalkan
+    LocalNotificationService.instance.showOutOfRange(distance: r.distanceInMeters, radius: radius);
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.wrong_location_rounded, color: AppColors.badgeRed, size: 36),
+        title: const Text('Di luar jangkauan presensi', textAlign: TextAlign.center),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Jarak Anda dari titik kelas: ${fmt(r.distanceInMeters)}',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            Text('Batas presensi: ${fmt(radius)}'),
+            const SizedBox(height: 4),
+            Text('Anda perlu mendekat sekitar ${fmt(over < 0 ? 0 : over)} lagi.',
+                style: const TextStyle(color: AppColors.badgeRed)),
+            if (r.accuracy > over && r.accuracy > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Akurasi GPS Anda sekitar ±${r.accuracy.toStringAsFixed(0)} m, cukup besar. '
+                'Coba di dekat jendela atau ruang terbuka.',
+                style: const TextStyle(fontSize: 12, color: AppColors.textGrey),
+              ),
+            ],
+            const SizedBox(height: 10),
+            const Text(
+              'Dekati ruang kelas, lalu pindai ulang QR yang sedang tampil.',
+              style: TextStyle(fontSize: 12, color: AppColors.textGrey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Mengerti')),
+        ],
+      ),
+    );
+  }
+
   Future<void> _testNotificationNow() async {
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -1042,17 +1099,12 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                             targetLat: lecturerLat,
                             targetLng: lecturerLng,
                             radiusInMeters: sessionRadius,
-                            bufferTolerance: 0.0, // PRD: batas tegas <= radius ruangan (maks. 50 m)
+                            bufferTolerance: 0.0, // batas tegas sesuai radius ruangan
                           );
 
                           if (!geoResult.isWithinRange) {
                             if (!context.mounted) return;
-                            messenger.showSnackBar(
-                              SnackBar(
-                                backgroundColor: AppColors.badgeRed,
-                                content: Text(geoResult.errorMessage ?? 'Di luar jangkauan presensi kelas!'),
-                              ),
-                            );
+                            await _showOutOfRangeNotice(geoResult, sessionRadius);
                             return;
                           }
 

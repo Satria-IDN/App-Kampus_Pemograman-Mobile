@@ -446,7 +446,7 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Pastikan mahasiswa berada di dalam radius ruang kelas (≤ 50 meter)',
+              'Pastikan mahasiswa berada di dalam radius presensi ruangan',
               textAlign: TextAlign.center,
               style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
             ),

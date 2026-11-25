@@ -323,14 +323,15 @@ class _RoomEditorSheet extends StatefulWidget {
 }
 
 class _RoomEditorSheetState extends State<_RoomEditorSheet> {
-  static const List<int> _radiusOptions = [10, 25, 50];
+  // Pilihan cepat saja; radius tetap bisa diketik bebas.
+  static const List<int> _radiusPresets = [10, 25, 50, 100, 250];
 
   late final TextEditingController _nameCtrl;
   late final TextEditingController _buildingCtrl;
   late final TextEditingController _latCtrl;
   late final TextEditingController _lngCtrl;
+  late final TextEditingController _radiusCtrl;
 
-  int _radius = 50;
   double? _accuracy;
   bool _capturing = false;
   bool _saving = false;
@@ -344,7 +345,7 @@ class _RoomEditorSheetState extends State<_RoomEditorSheet> {
     _buildingCtrl = TextEditingController(text: r?.building ?? '');
     _latCtrl = TextEditingController(text: r != null ? r.lat.toStringAsFixed(6) : '');
     _lngCtrl = TextEditingController(text: r != null ? r.lng.toStringAsFixed(6) : '');
-    _radius = (r?.radiusMeter ?? 50).clamp(10, 50).toInt();
+    _radiusCtrl = TextEditingController(text: '${r?.radiusMeter ?? 50}');
   }
 
   @override
@@ -353,6 +354,7 @@ class _RoomEditorSheetState extends State<_RoomEditorSheet> {
     _buildingCtrl.dispose();
     _latCtrl.dispose();
     _lngCtrl.dispose();
+    _radiusCtrl.dispose();
     super.dispose();
   }
 
@@ -388,6 +390,12 @@ class _RoomEditorSheetState extends State<_RoomEditorSheet> {
       return;
     }
 
+    final radius = int.tryParse(_radiusCtrl.text.trim());
+    if (radius == null) {
+      setState(() => _error = 'Radius harus berupa angka bulat (meter).');
+      return;
+    }
+
     final building = _buildingCtrl.text.trim();
     setState(() {
       _saving = true;
@@ -402,7 +410,7 @@ class _RoomEditorSheetState extends State<_RoomEditorSheet> {
           building: building.isEmpty ? null : building,
           lat: lat,
           lng: lng,
-          radiusMeter: _radius,
+          radiusMeter: radius,
           isActive: widget.room?.isActive ?? true,
         ),
       );
@@ -469,22 +477,27 @@ class _RoomEditorSheetState extends State<_RoomEditorSheet> {
               decoration: _decoration('Gedung / lantai (opsional)', hint: 'Contoh: Gedung B, Lantai 3'),
             ),
             const SizedBox(height: 14),
-            const Text(
-              'Radius geofence',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textDark),
+            TextField(
+              controller: _radiusCtrl,
+              keyboardType: TextInputType.number,
+              decoration: _decoration('Radius geofence (meter)', hint: 'Contoh: 50, 120, 500'),
             ),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
-              children: _radiusOptions
+              children: _radiusPresets
                   .map(
-                    (o) => ChoiceChip(
+                    (o) => ActionChip(
                       label: Text('$o m'),
-                      selected: _radius == o,
-                      onSelected: (_) => setState(() => _radius = o),
+                      onPressed: () => setState(() => _radiusCtrl.text = '$o'),
                     ),
                   )
                   .toList(),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Bebas diisi 1 sampai 10.000 m. Radius kecil lebih ketat (ruang kelas); radius besar cocok untuk aula atau lapangan.',
+              style: TextStyle(fontSize: 10, color: AppColors.textGrey),
             ),
             const SizedBox(height: 14),
             Row(

@@ -238,6 +238,36 @@ class LocalNotificationService {
   }
 
   // ------------------------------------------------------------
+  // Presensi ditolak karena di luar radius
+  // ------------------------------------------------------------
+  static String formatDistance(double meters) {
+    if (meters >= 1000) return '${(meters / 1000).toStringAsFixed(2)} km';
+    return '${meters.toStringAsFixed(0)} m';
+  }
+
+  /// Notifikasi sistem saat pemindaian QR ditolak karena posisi terlalu jauh.
+  /// Gagal diam-diam bila notifikasi tidak diizinkan atau bukan Android.
+  Future<void> showOutOfRange({required double distance, required double radius}) async {
+    if (!isSupported) return;
+    try {
+      await init();
+      final enabled = await _android?.areNotificationsEnabled() ?? false;
+      if (!enabled) return;
+
+      final over = distance - radius;
+      await _plugin.show(
+        9100,
+        'Presensi ditolak: di luar radius',
+        'Jarak Anda ${formatDistance(distance)}, batas ${formatDistance(radius)} '
+            '(kurang ${formatDistance(over < 0 ? 0 : over)}). Dekati kelas lalu pindai ulang.',
+        NotificationDetails(android: _classDetails()),
+      );
+    } catch (e) {
+      debugPrint('Notifikasi di luar radius gagal: $e');
+    }
+  }
+
+  // ------------------------------------------------------------
   // Uji notifikasi (untuk pengecekan dan demo)
   // ------------------------------------------------------------
   Future<void> showTest() async {

@@ -9,10 +9,11 @@ class GetRooms {
       _repo.getRooms(onlyActive: onlyActive);
 }
 
-/// Aturan bisnis: radius 10-50 m (PRD FR-06), koordinat valid, nama wajib.
+/// Aturan bisnis: radius bebas 1-10.000 m (revisi dosen; sebelumnya maks. 50 m),
+/// koordinat valid, nama wajib.
 class SaveRoom {
-  static const int minRadius = 10;
-  static const int maxRadius = 50;
+  static const int minRadius = 1;
+  static const int maxRadius = 10000;
 
   final RoomRepository _repo;
   const SaveRoom(this._repo);

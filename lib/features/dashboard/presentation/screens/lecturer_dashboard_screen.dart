@@ -1075,7 +1075,7 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
             ListTile(
               leading: Icon(Icons.location_on_outlined, color: AppColors.badgeGreen),
               title: Text('Geofence Ruangan', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-              subtitle: Text('Titik & radius (maks. 50 m) diatur oleh admin', style: TextStyle(fontSize: 11, color: AppColors.textGrey)),
+              subtitle: Text('Titik dan radius ruangan diatur oleh admin', style: TextStyle(fontSize: 11, color: AppColors.textGrey)),
             ),
           ],
         ),
