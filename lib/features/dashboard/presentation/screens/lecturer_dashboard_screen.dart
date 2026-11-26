@@ -9,6 +9,7 @@ import '../../../courses/domain/entities/course_entity.dart';
 import '../../../../core/constants/session_types.dart';
 import '../../../../core/widgets/session_type_filter_bar.dart';
 import '../../../dispensations/data/repositories/dispensation_repository_impl.dart';
+import '../../../grades/presentation/screens/lecturer_grades_screen.dart';
 import '../../../dispensations/domain/usecases/dispensation_usecases.dart';
 import '../../../dispensations/presentation/widgets/dispensation_review_sheet.dart';
 import '../../../lecturer_academic/data/repositories/lecturer_academic_repository_impl.dart';
@@ -372,6 +373,63 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
       child: Text(text, style: const TextStyle(fontSize: 12, color: AppColors.textGrey)),
+    );
+  }
+
+  // Input nilai: pilih mata kuliah (bila lebih dari satu), lalu isi nilai seluruh peserta
+  Future<void> _openGrades(LecturerOverview o) async {
+    if (o.courses.isEmpty) {
+      _showMessage('Belum ada mata kuliah yang diampu akun ini. Hubungi admin.');
+      return;
+    }
+
+    final CourseEntity? selected = o.courses.length == 1
+        ? o.courses.first
+        : await showModalBottomSheet<CourseEntity>(
+            context: context,
+            shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+            builder: (ctx) => SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Input nilai untuk mata kuliah',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                    ),
+                    const SizedBox(height: 8),
+                    Flexible(
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: o.courses
+                            .map((c) => ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                  subtitle: Text('${c.code} • ${c.sks} SKS', style: const TextStyle(fontSize: 12)),
+                                  trailing: const Icon(Icons.chevron_right_rounded),
+                                  onTap: () => Navigator.pop(ctx, c),
+                                ))
+                            .toList(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+    if (selected == null || !mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LecturerGradesScreen(
+          courseId: selected.id,
+          courseCode: selected.code,
+          courseName: selected.name,
+        ),
+      ),
     );
   }
 
@@ -868,6 +926,42 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
                     style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
                   ),
                 ),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.textGrey),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+
+      // Input nilai mahasiswa
+      InkWell(
+        onTap: () => _openGrades(o),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: const Color(0xFFEEF2FF), borderRadius: BorderRadius.circular(12)),
+                child: const Icon(Icons.grading_rounded, color: AppColors.primary, size: 20),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Nilai Mahasiswa', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textDark)),
+                    SizedBox(height: 2),
+                    Text('Input nilai tugas, kuis, UTS, dan UAS', style: TextStyle(fontSize: 11, color: AppColors.textGrey)),
+                  ],
+                ),
+              ),
               const Icon(Icons.chevron_right_rounded, color: AppColors.textGrey),
             ],
           ),

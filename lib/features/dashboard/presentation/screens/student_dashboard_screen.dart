@@ -14,6 +14,10 @@ import '../../../../core/services/attendance_service.dart';
 import '../../../../core/constants/session_types.dart';
 import '../../../../core/widgets/session_type_filter_bar.dart';
 import '../../../dispensations/data/repositories/dispensation_repository_impl.dart';
+import '../../../grades/data/repositories/grade_repository_impl.dart';
+import '../../../grades/domain/entities/grade_entities.dart';
+import '../../../grades/domain/usecases/grade_usecases.dart';
+import '../../../grades/presentation/widgets/my_grades_section.dart';
 import '../../../dispensations/domain/entities/dispensation_entity.dart';
 import '../../../dispensations/domain/usecases/dispensation_usecases.dart';
 import '../../../dispensations/presentation/widgets/dispensation_form_sheet.dart';
@@ -37,6 +41,10 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
 
   final DispensationRepositoryImpl _dispensationRepo = DispensationRepositoryImpl();
   late final SubmitDispensation _submitDispensation = SubmitDispensation(_dispensationRepo);
+
+  final GradeRepositoryImpl _gradeRepo = GradeRepositoryImpl();
+  late final GetMyGrades _getMyGrades = GetMyGrades(_gradeRepo);
+  List<MyCourseGrade> _grades = [];
 
   final StudentAcademicRepositoryImpl _academicRepo = StudentAcademicRepositoryImpl();
   late final GetStudentOverview _getOverview = GetStudentOverview(_academicRepo);
@@ -127,6 +135,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         _overview = data;
         _isLoadingOverview = false;
       });
+      _loadGrades();
       // Selaraskan pengingat kuliah dan peringatan alpa dengan data terbaru,
       // lalu aktifkan pengecekan berkala di latar belakang (aplikasi boleh tertutup)
       LocalNotificationService.instance.syncStudent(data).then((_) => BackgroundSync.register());
@@ -764,6 +773,10 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           _buildProfileStatBox('Total SKS', sksText),
         ],
       ),
+      if (_grades.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        MyGradesSection(grades: _grades),
+      ],
       const SizedBox(height: 20),
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -845,6 +858,17 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       ),
       const SizedBox(height: 20),
     ]);
+  }
+
+  // Nilai dari dosen. Bila tabel nilai belum ada, bagian nilai cukup disembunyikan.
+  Future<void> _loadGrades() async {
+    final studentId = widget.user?.id;
+    if (studentId == null) return;
+    try {
+      final data = await _getMyGrades(studentId);
+      if (!mounted) return;
+      setState(() => _grades = data);
+    } catch (_) {}
   }
 
   // Keterangan saat pemindaian ditolak karena posisi terlalu jauh dari titik presensi

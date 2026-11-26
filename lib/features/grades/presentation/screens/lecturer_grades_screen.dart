@@ -1,0 +1,387 @@
+import 'package:flutter/material.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../data/repositories/grade_repository_impl.dart';
+import '../../domain/entities/grade_entities.dart';
+import '../../domain/usecases/grade_usecases.dart';
+
+/// Layar dosen untuk mengisi nilai seluruh peserta sebuah mata kuliah.
+class LecturerGradesScreen extends StatefulWidget {
+  final String courseId;
+  final String courseCode;
+  final String courseName;
+
+  const LecturerGradesScreen({
+    super.key,
+    required this.courseId,
+    required this.courseCode,
+    required this.courseName,
+  });
+
+  @override
+  State<LecturerGradesScreen> createState() => _LecturerGradesScreenState();
+}
+
+class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
+  final GradeRepositoryImpl _repo = GradeRepositoryImpl();
+  late final GetCourseGradeSheet _getSheet = GetCourseGradeSheet(_repo);
+  late final SaveGrades _saveGrades = SaveGrades(_repo);
+
+  CourseGradeSheet? _sheet;
+  final Map<String, List<TextEditingController>> _ctrls = {};
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _disposeControllers();
+    super.dispose();
+  }
+
+  void _disposeControllers() {
+    for (final list in _ctrls.values) {
+      for (final c in list) {
+        c.dispose();
+      }
+    }
+    _ctrls.clear();
+  }
+
+  String _format(double? v) {
+    if (v == null) return '';
+    if (v == v.roundToDouble()) return v.toStringAsFixed(0);
+    return v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+  }
+
+  double? _parse(String text) {
+    final t = text.trim().replaceAll(',', '.');
+    if (t.isEmpty) return null;
+    return double.tryParse(t);
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final sheet = await _getSheet(widget.courseId, widget.courseName);
+      if (!mounted) return;
+      _disposeControllers();
+      for (final s in sheet.students) {
+        _ctrls[s.studentId] = [
+          TextEditingController(text: _format(s.tugas)),
+          TextEditingController(text: _format(s.kuis)),
+          TextEditingController(text: _format(s.uts)),
+          TextEditingController(text: _format(s.uas)),
+        ];
+      }
+      setState(() {
+        _sheet = sheet;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  StudentGrade _current(StudentGrade base) {
+    final c = _ctrls[base.studentId]!;
+    return StudentGrade(
+      studentId: base.studentId,
+      name: base.name,
+      nim: base.nim,
+      tugas: _parse(c[0].text),
+      kuis: _parse(c[1].text),
+      uts: _parse(c[2].text),
+      uas: _parse(c[3].text),
+    );
+  }
+
+  Future<void> _save() async {
+    final sheet = _sheet;
+    if (sheet == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+
+    // Teks yang diisi tetapi bukan angka ditolak sebelum dikirim
+    for (final s in sheet.students) {
+      for (final c in _ctrls[s.studentId]!) {
+        final t = c.text.trim();
+        if (t.isNotEmpty && _parse(t) == null) {
+          messenger.showSnackBar(SnackBar(
+            backgroundColor: AppColors.badgeRed,
+            content: Text('Nilai ${s.name} bukan angka yang valid.'),
+          ));
+          return;
+        }
+      }
+    }
+
+    setState(() => _saving = true);
+    try {
+      await _saveGrades(widget.courseId, sheet.students.map(_current).toList());
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(
+        backgroundColor: AppColors.badgeGreen,
+        content: Text('Nilai tersimpan.'),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(backgroundColor: AppColors.badgeRed, content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Color _letterColor(String? letter) {
+    switch (letter) {
+      case 'A':
+      case 'B':
+        return AppColors.badgeGreen;
+      case 'C':
+        return AppColors.badgeOrange;
+      case 'D':
+      case 'E':
+        return AppColors.badgeRed;
+      default:
+        return AppColors.textGrey;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        foregroundColor: AppColors.textDark,
+        elevation: 0,
+        title: Text(
+          'Nilai ${widget.courseCode}',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+      ),
+      body: _buildBody(),
+      bottomNavigationBar: _sheet == null || _sheet!.students.isEmpty
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: SizedBox(
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: _saving ? null : _save,
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(Icons.save_rounded, color: Colors.white, size: 18),
+                    label: const Text(
+                      'Simpan Nilai',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Gagal memuat nilai.\n$_error\n\nPastikan SQL nilai (supabase/nilai.sql) sudah dijalankan.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, color: AppColors.badgeRed),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton(onPressed: _load, child: const Text('Coba lagi')),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final sheet = _sheet!;
+    if (sheet.students.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Belum ada peserta terdaftar (KRS) di mata kuliah ini. Minta admin mendaftarkan mahasiswa lewat tab Matkul.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: AppColors.textGrey),
+          ),
+        ),
+      );
+    }
+
+    // Ringkasan dihitung dari isian saat ini, sehingga ikut berubah saat mengetik
+    final current = sheet.students.map(_current).toList();
+    final finals = current.map((s) => s.finalScore).whereType<double>().toList();
+    final complete = finals.length;
+    final average = finals.isEmpty ? null : finals.reduce((a, b) => a + b) / finals.length;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      children: [
+        Text(
+          widget.courseName,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Bobot: Tugas ${(GradeCalculator.weightTugas * 100).round()}% • '
+          'Kuis ${(GradeCalculator.weightKuis * 100).round()}% • '
+          'UTS ${(GradeCalculator.weightUts * 100).round()}% • '
+          'UAS ${(GradeCalculator.weightUas * 100).round()}%',
+          style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _summaryItem('${sheet.students.length}', 'Peserta'),
+              _summaryItem('$complete', 'Nilai lengkap'),
+              _summaryItem(average == null ? '-' : average.toStringAsFixed(1), 'Rata-rata akhir'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...sheet.students.expand((s) => [_buildStudentCard(s), const SizedBox(height: 10)]),
+      ],
+    );
+  }
+
+  Widget _summaryItem(String value, String label) {
+    return Column(
+      children: [
+        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.primary)),
+        const SizedBox(height: 2),
+        Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textGrey)),
+      ],
+    );
+  }
+
+  Widget _buildStudentCard(StudentGrade base) {
+    final cur = _current(base);
+    final f = cur.finalScore;
+    final letter = cur.letter;
+    final color = _letterColor(letter);
+    final ctrls = _ctrls[base.studentId]!;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      base.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                    ),
+                    Text('NIM ${base.nim}', style: const TextStyle(fontSize: 11, color: AppColors.textGrey)),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  letter ?? '-',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _field('Tugas', ctrls[0]),
+              _field('Kuis', ctrls[1]),
+              _field('UTS', ctrls[2]),
+              _field('UAS', ctrls[3]),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            f == null ? 'Nilai akhir: belum lengkap' : 'Nilai akhir: ${f.toStringAsFixed(1)}',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: f == null ? AppColors.textGrey : AppColors.textDark,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _field(String label, TextEditingController controller) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: TextField(
+          controller: controller,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (_) => setState(() {}),
+          style: const TextStyle(fontSize: 13),
+          decoration: InputDecoration(
+            labelText: label,
+            isDense: true,
+            filled: true,
+            fillColor: const Color(0xFFF8FAFC),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
