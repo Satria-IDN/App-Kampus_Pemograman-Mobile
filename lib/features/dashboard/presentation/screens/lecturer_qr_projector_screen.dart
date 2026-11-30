@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../core/constants/session_types.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/services/qr_token_service.dart';
 import '../../../../core/services/class_session_service.dart';
@@ -20,12 +21,16 @@ class LecturerQrProjectorScreen extends StatefulWidget {
   final String sessionId;
   final String courseName;
   final String roomName;
+  final String sessionType; // reguler | workshop | kuliah_tamu
+  final String? parentCourseName; // nama mata kuliah induk bila ini adalah event
 
   const LecturerQrProjectorScreen({
     super.key,
     required this.sessionId,
     this.courseName = 'Pemrograman Mobile',
     this.roomName = 'Lab Komputer 301',
+    this.sessionType = 'reguler',
+    this.parentCourseName,
   });
 
   @override
@@ -137,47 +142,25 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
 
   Future<void> _confirmEndSession() async {
     final absent = _pendingEntries.where((e) => e.isAbsent).length;
-    final statusNote = absent > 0
-        ? 'Setelah diakhiri, mahasiswa tidak bisa lagi melakukan presensi. '
-            '$absent mahasiswa yang belum hadir akan dihitung alpa.'
-        : 'Setelah diakhiri, mahasiswa tidak bisa lagi melakukan presensi pada sesi ini.';
-    final message =
-        '$statusNote\n\n'
-        'Tips: jika HP hanya ingin dipakai sebentar, pilih "Tutup Layar Saja" atau tombol Kembali — '
-        'sesi tetap aktif dan bisa dilanjutkan lagi tanpa mengulang presensi yang sudah masuk.';
+    final requireJournal = _attendees.isNotEmpty;
 
-    final action = await showDialog<String>(
+    final result = await showDialog<({String action, String? topic})>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('Akhiri sesi presensi?'),
-        content: Text(message, style: const TextStyle(fontSize: 13, height: 1.4)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('Batal')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'hide'),
-            child: const Text('Tutup Layar Saja'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.badgeRed,
-              elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            onPressed: () => Navigator.pop(ctx, 'end'),
-            child: const Text('Akhiri Sesi', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-        ],
+      barrierDismissible: false,
+      builder: (_) => _EndSessionDialog(
+        absentCount: absent,
+        requireJournal: requireJournal,
       ),
     );
-    if (action == 'hide') {
-      if (mounted) Navigator.pop(context);
+    if (result == null || !mounted) return;
+    if (result.action == 'hide') {
+      Navigator.pop(context);
       return;
     }
-    if (action != 'end') return;
+    if (result.action != 'end') return;
 
     try {
-      await ClassSessionService.endSession(widget.sessionId);
+      await ClassSessionService.endSession(widget.sessionId, topic: result.topic);
       if (!mounted) return;
       Navigator.pop(context);
     } catch (e) {
@@ -325,6 +308,12 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
   @override
   Widget build(BuildContext context) {
     final isWideAppBar = MediaQuery.of(context).size.width >= 600;
+    final normalizedType = SessionTypes.normalize(widget.sessionType);
+    final isEvent = normalizedType != 'reguler';
+    final badgeColor = isEvent ? AppColors.badgeOrange : AppColors.primary;
+    final subtitleText = isEvent && widget.parentCourseName != null
+        ? '${widget.parentCourseName} • ${widget.roomName}'
+        : '${widget.roomName} • Sesi Aktif';
 
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A), // Latar gelap elegan untuk proyektor
@@ -340,13 +329,32 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              widget.courseName,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  margin: const EdgeInsets.only(right: 6),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: badgeColor.withValues(alpha: 0.7)),
+                  ),
+                  child: Text(
+                    SessionTypes.label(normalizedType).toUpperCase(),
+                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: badgeColor),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    widget.courseName,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                ),
+              ],
             ),
             Text(
-              '${widget.roomName} • Sesi Aktif',
+              subtitleText,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
             ),
@@ -745,6 +753,123 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Dialog konfirmasi akhir sesi dengan jurnal/materi pertemuan wajib bila sudah ada yang hadir.
+class _EndSessionDialog extends StatefulWidget {
+  final int absentCount;
+  final bool requireJournal;
+
+  const _EndSessionDialog({
+    required this.absentCount,
+    required this.requireJournal,
+  });
+
+  @override
+  State<_EndSessionDialog> createState() => _EndSessionDialogState();
+}
+
+class _EndSessionDialogState extends State<_EndSessionDialog> {
+  final TextEditingController _topicCtrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _topicCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submitEnd() {
+    final topic = _topicCtrl.text.trim();
+    if (widget.requireJournal && topic.length < 3) {
+      setState(() {
+        _error = 'Isi jurnal/materi pertemuan (minimal 3 karakter) sebagai bukti perkuliahan.';
+      });
+      return;
+    }
+    Navigator.pop(context, (action: 'end', topic: topic.isEmpty ? null : topic));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final statusNote = !widget.requireJournal
+        ? 'Belum ada mahasiswa yang hadir. Sesi ditutup tanpa dihitung sebagai pertemuan.'
+        : (widget.absentCount > 0
+            ? 'Setelah diakhiri, presensi ditutup dan ${widget.absentCount} mahasiswa yang belum hadir akan dihitung alpa.'
+            : 'Setelah diakhiri, mahasiswa tidak bisa lagi melakukan presensi pada sesi ini.');
+
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: const Text(
+        'Akhiri Sesi Presensi',
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(statusNote, style: const TextStyle(fontSize: 12, color: AppColors.textDark, height: 1.4)),
+            const SizedBox(height: 8),
+            const Text(
+              'Tips: jika HP hanya ingin dipakai sebentar, pilih "Tutup Layar Saja" agar sesi tetap aktif dan bisa dilanjutkan.',
+              style: TextStyle(fontSize: 11, color: AppColors.textGrey, height: 1.35),
+            ),
+            if (widget.requireJournal) ...[
+              const SizedBox(height: 14),
+              const Text(
+                'Jurnal / Materi Pertemuan (Wajib)',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textDark),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _topicCtrl,
+                maxLength: 200,
+                maxLines: 3,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                decoration: InputDecoration(
+                  hintText: 'Contoh: Pertemuan 5 - State Management & Navigasi',
+                  hintStyle: const TextStyle(fontSize: 12),
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 4),
+                Text(_error!, style: const TextStyle(fontSize: 11, color: AppColors.badgeRed)),
+              ],
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, (action: 'cancel', topic: null)),
+          child: const Text('Batal', style: TextStyle(color: AppColors.textGrey)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, (action: 'hide', topic: null)),
+          child: const Text('Tutup Layar Saja'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.badgeRed,
+            elevation: 0,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          onPressed: _submitEnd,
+          child: const Text('Akhiri Sesi', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        ),
+      ],
     );
   }
 }

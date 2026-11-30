@@ -4,6 +4,7 @@ import '../../../../core/services/background_sync.dart';
 import '../../../../core/services/local_notification_service.dart';
 import '../../../../core/services/offline_cache_service.dart';
 import '../../../../core/services/session_service.dart';
+import '../../../../core/widgets/dashboard_back_guard.dart';
 import '../../../../core/widgets/logout_dialog.dart';
 import '../../../../core/widgets/simple_charts.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -55,11 +56,40 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   bool _isLoadingOverview = true;
   String? _overviewError;
   bool _isOffline = false; // true bila data yang tampil berasal dari cache luring (FR-14)
+  int _reminderLeadMinutes = LocalNotificationService.reminderLeadMinutes;
 
   @override
   void initState() {
     super.initState();
+    _loadReminderLeadMinutes();
     _loadOverview();
+  }
+
+  Future<void> _loadReminderLeadMinutes() async {
+    final lead = await LocalNotificationService.instance.getReminderLeadMinutes();
+    if (!mounted) return;
+    setState(() => _reminderLeadMinutes = lead);
+  }
+
+  Future<void> _changeReminderLeadMinutes(int minutes) async {
+    if (minutes == _reminderLeadMinutes) return;
+    setState(() => _reminderLeadMinutes = minutes);
+    await LocalNotificationService.instance.setReminderLeadMinutes(minutes);
+    final o = _overview;
+    if (o != null) {
+      await LocalNotificationService.instance.syncStudent(o);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.badgeGreen,
+          content: Text(
+            'Pengingat kuliah diatur ke ${LocalNotificationService.formatLeadMinutes(minutes)} sebelumnya.',
+          ),
+        ),
+      );
   }
 
   @override
@@ -67,7 +97,10 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     final studentName = widget.user?.name ?? 'Mahasiswa';
     final studentNim = widget.user?.identifierId ?? '-';
 
-    return Scaffold(
+    return DashboardBackGuard(
+      currentTabIndex: _currentNavIndex,
+      onGoHome: () => setState(() => _currentNavIndex = 0),
+      child: Scaffold(
       backgroundColor: AppColors.background,
       // FAB Tengah Aktif: Membuka Modal Dual-Guard Scanner
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
@@ -108,6 +141,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -487,7 +521,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     }
     final scheduledCodes = todays.map((s) => s.courseCode).toSet();
     for (final a in o.activeSessions) {
-      if (scheduledCodes.contains(a.courseCode)) continue;
+      if (a.isEvent || scheduledCodes.contains(a.courseCode)) continue;
       todayCards.add(_buildJadwalItemCard(
         code: a.courseCode,
         title: a.courseName,
@@ -603,48 +637,13 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       ),
       const SizedBox(height: 12),
 
-      // Banner sesi siap presensi (hanya jika dosen sedang membuka sesi)
+      // Banner sesi siap presensi (membedakan Event Workshop/Kuliah Tamu vs Sesi Reguler)
       if (o.activeSessions.isNotEmpty) ...[
-        InkWell(
-          onTap: () => _showDualGuardScannerModal(context),
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF0F5FF),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFD6E4FF)),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-                  child: const Icon(Icons.access_time_filled_rounded, color: AppColors.primary, size: 18),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Sesi ${o.activeSessions.first.courseName} siap presensi!',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textDark),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${o.activeSessions.first.roomName ?? '-'} • Ketuk untuk pindai QR sekarang',
-                        style: const TextStyle(fontSize: 10, color: AppColors.primary, fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right_rounded, color: AppColors.primary),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
+        for (final a in o.activeSessions) ...[
+          _buildActiveSessionBanner(a),
+          const SizedBox(height: 10),
+        ],
+        const SizedBox(height: 6),
       ] else
         const SizedBox(height: 4),
 
@@ -721,8 +720,214 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       ),
       const SizedBox(height: 6),
       ...todayCards,
+      const SizedBox(height: 18),
+
+      // Highlight Event Berbasis Mata Kuliah (Workshop & Kuliah Tamu)
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: const [
+              Icon(Icons.circle, color: AppColors.badgeOrange, size: 8),
+              SizedBox(width: 6),
+              Text(
+                'Event & Kegiatan Matkul',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textDark),
+              ),
+            ],
+          ),
+          TextButton(
+            onPressed: () => setState(() {
+              _historyFilter = 'workshop';
+              _currentNavIndex = 2;
+            }),
+            child: const Text(
+              'Riwayat Event',
+              style: TextStyle(fontSize: 12, color: AppColors.badgeOrange, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      if (o.events.isEmpty)
+        _emptyCard('Belum ada event Workshop atau Kuliah Tamu untuk mata kuliah Anda.')
+      else ...[
+        for (final ev in o.events.take(5)) ...[
+          _buildCourseEventCard(ev),
+          const SizedBox(height: 10),
+        ],
+      ],
       const SizedBox(height: 8),
     ];
+  }
+
+  Widget _buildActiveSessionBanner(ActiveSessionInfo a) {
+    final isEvent = a.isEvent;
+    final accent = isEvent ? AppColors.badgeOrange : AppColors.primary;
+    final bg = isEvent ? const Color(0xFFFFF7ED) : const Color(0xFFF0F5FF);
+    final border = isEvent ? const Color(0xFFFED7AA) : const Color(0xFFD6E4FF);
+    final badgeText = SessionTypes.label(a.sessionType).toUpperCase();
+
+    return InkWell(
+      onTap: () => _showDualGuardScannerModal(context),
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+              child: Icon(
+                isEvent ? Icons.event_available_rounded : Icons.access_time_filled_rounded,
+                color: accent,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        margin: const EdgeInsets.only(right: 6),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          badgeText,
+                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: accent),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          isEvent ? (a.eventTitle ?? a.courseName) : 'Sesi ${a.courseName} aktif',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    isEvent
+                        ? '${a.courseCode} • ${a.roomName ?? '-'} • Opsional (tidak dihitung alpa) • Ketuk untuk pindai QR'
+                        : '${a.roomName ?? '-'} • Ketuk untuk pindai QR sekarang',
+                    style: TextStyle(fontSize: 10, color: accent, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: accent),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCourseEventCard(CourseEventItem ev) {
+    final typeLabel = SessionTypes.label(ev.sessionType).toUpperCase();
+    final Color statusColor = ev.isActive
+        ? AppColors.badgeGreen
+        : (ev.attended ? AppColors.primary : AppColors.textGrey);
+    final String statusLabel = ev.isActive
+        ? (ev.attended ? 'BERLANGSUNG • HADIR' : 'BERLANGSUNG')
+        : (ev.attended ? 'DIIKUTI' : 'SELESAI • NETRAL');
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: ev.isActive ? AppColors.badgeOrange.withValues(alpha: 0.55) : const Color(0xFFE2E8F0),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.badgeOrange.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  typeLabel,
+                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.badgeOrange),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            ev.title,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textDark),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '${ev.courseCode} • ${ev.courseName}',
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${ev.roomName ?? 'Ruangan'} • ${_formatDateTime(ev.time)}',
+            style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
+          ),
+          if (ev.isActive && !ev.attended) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              height: 38,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.badgeOrange,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: () => _showDualGuardScannerModal(context),
+                icon: const Icon(Icons.qr_code_scanner_rounded, size: 16, color: Colors.white),
+                label: const Text(
+                  'Pindai QR Event',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   // ==========================================
@@ -933,9 +1138,38 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textDark),
             ),
             const SizedBox(height: 4),
+            Text(
+              'Pengingat ${LocalNotificationService.formatLeadMinutes(_reminderLeadMinutes)} sebelum kuliah dan peringatan saat alpa mencapai 2 kali. Tetap berbunyi walau aplikasi ditutup.',
+              style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
+            ),
+            const SizedBox(height: 10),
             const Text(
-              'Pengingat 15 menit sebelum kuliah dan peringatan saat alpa mencapai 2 kali. Tetap berbunyi walau aplikasi ditutup.',
-              style: TextStyle(fontSize: 11, color: AppColors.textGrey),
+              'Ingatkan sebelum kuliah:',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textDark),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: LocalNotificationService.reminderLeadOptions.map((m) {
+                final selected = _reminderLeadMinutes == m;
+                return ChoiceChip(
+                  label: Text(
+                    LocalNotificationService.formatLeadMinutes(m),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: selected ? Colors.white : AppColors.textDark,
+                    ),
+                  ),
+                  selected: selected,
+                  selectedColor: AppColors.primary,
+                  backgroundColor: const Color(0xFFF1F5F9),
+                  side: BorderSide.none,
+                  showCheckmark: false,
+                  onSelected: (_) => _changeReminderLeadMinutes(m),
+                );
+              }).toList(),
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -1514,10 +1748,34 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         ),
         Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: const Color(0xFFE2E8F0))),
-              child: const Icon(Icons.notifications_none_rounded, color: AppColors.textDark, size: 20),
+            // Lonceng kanan atas: buka ringkasan pengingat & peringatan alpa
+            InkWell(
+              onTap: _showNotificationsSheet,
+              customBorder: const CircleBorder(),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: const Icon(Icons.notifications_none_rounded, color: AppColors.textDark, size: 20),
+                  ),
+                  if ((_overview?.worstAlpa ?? 0) >= 2 || (_overview?.activeSessions.isNotEmpty ?? false))
+                    Positioned(
+                      right: 2,
+                      top: 2,
+                      child: Container(
+                        width: 9,
+                        height: 9,
+                        decoration: const BoxDecoration(color: AppColors.badgeRed, shape: BoxShape.circle),
+                      ),
+                    ),
+                ],
+              ),
             ),
             const SizedBox(width: 8),
             // Foto profil kanan atas: ketuk untuk membuka tab Profil
@@ -1533,6 +1791,114 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           ],
         ),
       ],
+    );
+  }
+
+  void _showNotificationsSheet() {
+    final o = _overview;
+    final today = DateTime.now().weekday;
+    final critical = o?.courses.where((c) => c.alpa >= 2).toList() ?? [];
+    final active = o?.activeSessions ?? [];
+    final todays = o?.schedules.where((s) => s.dayOfWeek == today).toList() ?? [];
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Notifikasi & Pengingat',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                ),
+                const SizedBox(height: 12),
+                if (active.isEmpty && critical.isEmpty && todays.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Text(
+                      'Tidak ada peringatan atau jadwal kuliah hari ini.',
+                      style: TextStyle(fontSize: 13, color: AppColors.textGrey),
+                    ),
+                  ),
+                for (final a in active)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      backgroundColor: a.isEvent ? const Color(0xFFFFF7ED) : const Color(0xFFDCFCE7),
+                      child: Icon(
+                        a.isEvent ? Icons.event_available_rounded : Icons.qr_code_scanner_rounded,
+                        color: a.isEvent ? AppColors.badgeOrange : AppColors.badgeGreen,
+                        size: 20,
+                      ),
+                    ),
+                    title: Text(
+                      a.isEvent
+                          ? '${SessionTypes.label(a.sessionType)}: ${a.eventTitle ?? a.courseName}'
+                          : 'Sesi aktif: ${a.courseName}',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      '${a.roomName ?? 'Ruangan'} • Ketuk untuk pindai QR',
+                      style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _showDualGuardScannerModal(context);
+                    },
+                  ),
+                for (final c in critical)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFFEE2E2),
+                      child: Icon(Icons.warning_amber_rounded, color: AppColors.badgeRed, size: 20),
+                    ),
+                    title: Text('Peringatan Alpa: ${c.name}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                      c.isBlocked
+                          ? 'Alpa ${c.alpa} kali — batas maksimal tercapai (tercekal UAS).'
+                          : 'Alpa ${c.alpa} kali — sisa ${c.remainingAlpa} kali sebelum tercekal UAS.',
+                      style: const TextStyle(fontSize: 11, color: AppColors.badgeRed),
+                    ),
+                  ),
+                for (final s in todays)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFEDE9FE),
+                      child: Icon(Icons.alarm_rounded, color: AppColors.primary, size: 20),
+                    ),
+                    title: Text('Pengingat: ${s.courseName}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(
+                      '${s.startTime}-${s.endTime} WIB • ${s.roomName ?? 'Ruangan belum diatur'} '
+                      '(pengingat ${LocalNotificationService.formatLeadMinutes(_reminderLeadMinutes)} sebelumnya)',
+                      style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

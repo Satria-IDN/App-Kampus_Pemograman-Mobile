@@ -70,42 +70,42 @@ class _TimeWheelDialogState extends State<_TimeWheelDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      titlePadding: const EdgeInsets.fromLTRB(20, 16, 12, 0),
+      titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
       contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-      title: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text(
-            'Pilih Jam (24 Jam)',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
-          ),
-          IconButton(
-            tooltip: 'Ketik manual',
-            icon: const Icon(Icons.keyboard_outlined, color: AppColors.primary, size: 20),
-            onPressed: _switchToKeyboardInput,
-          ),
-        ],
+      title: const Text(
+        'Pilih Jam (24 Jam)',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
       ),
       content: SizedBox(
         width: 260,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEDE9FE),
+            Material(
+              color: const Color(0xFFEDE9FE),
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
                 borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '${_two(_hour)} : ${_two(_minute)}',
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primary,
-                  letterSpacing: 1.5,
+                onTap: _switchToKeyboardInput,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  child: Text(
+                    '${_two(_hour)} : ${_two(_minute)}',
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primary,
+                      letterSpacing: 1.5,
+                    ),
+                  ),
                 ),
               ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Ketuk angka jam untuk ketik manual',
+              style: TextStyle(fontSize: 10, color: AppColors.textGrey),
             ),
             const SizedBox(height: 12),
             const Row(

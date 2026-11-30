@@ -49,10 +49,14 @@ class ClassSessionService {
   }
 
   /// Menutup sesi (presensi tidak bisa lagi dicatat setelah ini).
-  static Future<void> endSession(String sessionId) async {
+  /// Jika [topic] diisi, jurnal/materi pertemuan ikut disimpan.
+  static Future<void> endSession(String sessionId, {String? topic}) async {
+    final cleanTopic = topic?.trim();
+    final validTopic = (cleanTopic == null || cleanTopic.isEmpty) ? null : cleanTopic;
     await _supabase.from('class_sessions').update({
       'is_active': false,
       'ended_at': DateTime.now().toUtc().toIso8601String(),
+      'topic': ?validTopic,
     }).eq('id', sessionId);
   }
 

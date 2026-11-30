@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/dashboard_back_guard.dart';
 import '../../../../core/widgets/logout_dialog.dart';
 import '../../../auth/data/models/user_model.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
@@ -81,7 +82,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return DashboardBackGuard(
+      currentTabIndex: _currentNavIndex,
+      onGoHome: () => setState(() => _currentNavIndex = 0),
+      child: Scaffold(
       backgroundColor: AppColors.background,
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       floatingActionButton: FloatingActionButton(
@@ -124,6 +128,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -922,7 +927,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   leading: const Icon(Icons.cloud_done_rounded, color: AppColors.badgeGreen),
                   title: const Text('Basis Data Supabase', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   subtitle: Text(
-                    '${_userProfiles.length} dd • $_roomsTotal ruangan terdaftar',
+                    '${_userProfiles.length} akun • $_roomsTotal ruangan terdaftar',
                     style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
                   ),
                   trailing: const Icon(Icons.check_circle_rounded, color: AppColors.badgeGreen, size: 18),
@@ -991,10 +996,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         ),
         Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: const Color(0xFFE2E8F0))),
-              child: const Icon(Icons.notifications_none_rounded, color: AppColors.textDark, size: 20),
+            // Lonceng kanan atas: ketuk untuk membuka Log Aktivitas Sistem
+            InkWell(
+              onTap: () => setState(() => _currentNavIndex = 2),
+              customBorder: const CircleBorder(),
+              child: Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: const Color(0xFFE2E8F0))),
+                child: const Icon(Icons.notifications_none_rounded, color: AppColors.textDark, size: 20),
+              ),
             ),
             const SizedBox(width: 8),
             // Foto profil kanan atas: ketuk untuk membuka tab Profil

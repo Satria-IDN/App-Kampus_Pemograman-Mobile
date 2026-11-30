@@ -124,12 +124,43 @@ class ActiveSessionInfo {
   final String courseCode;
   final String courseName;
   final String? roomName;
+  final String sessionType; // reguler | workshop | kuliah_tamu
+  final String? eventTitle;
 
   const ActiveSessionInfo({
     required this.sessionId,
     required this.courseCode,
     required this.courseName,
     this.roomName,
+    this.sessionType = 'reguler',
+    this.eventTitle,
+  });
+
+  bool get isEvent => sessionType != 'reguler';
+}
+
+/// Event berbasis mata kuliah (Workshop / Kuliah Tamu) — PRD Course-Centric Events.
+class CourseEventItem {
+  final String sessionId;
+  final String courseCode;
+  final String courseName;
+  final String title;
+  final String sessionType; // workshop | kuliah_tamu
+  final String? roomName;
+  final DateTime? time;
+  final bool isActive;
+  final bool attended;
+
+  const CourseEventItem({
+    required this.sessionId,
+    required this.courseCode,
+    required this.courseName,
+    required this.title,
+    required this.sessionType,
+    this.roomName,
+    this.time,
+    required this.isActive,
+    required this.attended,
   });
 }
 
@@ -157,6 +188,7 @@ class StudentOverview {
   final List<CourseAttendanceSummary> courses;
   final List<ScheduleItem> schedules;
   final List<ActiveSessionInfo> activeSessions;
+  final List<CourseEventItem> events;
   final List<AttendanceRecord> history;
   final List<DispensationEntity> dispensations;
 
@@ -164,6 +196,7 @@ class StudentOverview {
     required this.courses,
     required this.schedules,
     required this.activeSessions,
+    this.events = const [],
     required this.history,
     this.dispensations = const [],
   });

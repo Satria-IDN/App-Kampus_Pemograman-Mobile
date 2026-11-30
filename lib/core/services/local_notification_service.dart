@@ -15,12 +15,36 @@ class LocalNotificationService {
   static final LocalNotificationService instance = LocalNotificationService._();
 
   static const int reminderLeadMinutes = 15;
+  static const List<int> reminderLeadOptions = [15, 30, 60, 120];
 
   static const String _classChannelId = 'class_reminder';
   static const String _alpaChannelId = 'alpa_alert';
   static const int _alpaDailyId = 9001;
   static const int _testId = 9999;
   static const String _markerPrefix = 'alpa_notified_';
+  static const String _leadMinutesKey = 'reminder_lead_minutes';
+
+  static String formatLeadMinutes(int minutes) {
+    if (minutes >= 60 && minutes % 60 == 0) {
+      return '${minutes ~/ 60} jam';
+    }
+    return '$minutes menit';
+  }
+
+  /// Jeda pengingat kuliah pilihan mahasiswa (bawaan 15 menit sesuai PRD).
+  Future<int> getReminderLeadMinutes() async {
+    try {
+      final raw = await _storage.read(key: _leadMinutesKey);
+      final parsed = int.tryParse(raw ?? '');
+      if (parsed != null && reminderLeadOptions.contains(parsed)) return parsed;
+    } catch (_) {}
+    return reminderLeadMinutes;
+  }
+
+  Future<void> setReminderLeadMinutes(int minutes) async {
+    if (!reminderLeadOptions.contains(minutes)) return;
+    await _storage.write(key: _leadMinutesKey, value: '$minutes');
+  }
 
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
@@ -48,7 +72,7 @@ class LocalNotificationService {
       const AndroidNotificationChannel(
         _classChannelId,
         'Pengingat Kuliah',
-        description: 'Pengingat 15 menit sebelum kuliah dimulai',
+        description: 'Pengingat sebelum kuliah dimulai',
         importance: Importance.high,
       ),
     );
@@ -82,7 +106,7 @@ class LocalNotificationService {
   AndroidNotificationDetails _classDetails() => const AndroidNotificationDetails(
         _classChannelId,
         'Pengingat Kuliah',
-        channelDescription: 'Pengingat 15 menit sebelum kuliah dimulai',
+        channelDescription: 'Pengingat sebelum kuliah dimulai',
         importance: Importance.high,
         priority: Priority.high,
       );
@@ -146,12 +170,14 @@ class LocalNotificationService {
   // ------------------------------------------------------------
   Future<void> _scheduleClassReminders(List<ScheduleItem> schedules) async {
     final mode = await _scheduleMode();
+    final leadMinutes = await getReminderLeadMinutes();
+    final leadText = formatLeadMinutes(leadMinutes);
     var id = 100;
 
     for (final s in schedules) {
-      // Waktu pengingat = jam mulai - 15 menit (bisa jatuh ke hari sebelumnya)
+      // Waktu pengingat = jam mulai - jeda pilihan (bisa jatuh ke hari sebelumnya)
       var day = s.dayOfWeek;
-      var minutes = s.startMinutes - reminderLeadMinutes;
+      var minutes = s.startMinutes - leadMinutes;
       if (minutes < 0) {
         minutes += 24 * 60;
         day = day == 1 ? 7 : day - 1;
@@ -159,7 +185,7 @@ class LocalNotificationService {
 
       await _plugin.zonedSchedule(
         id++,
-        'Kuliah $reminderLeadMinutes menit lagi',
+        'Kuliah $leadText lagi',
         '${s.courseName} • ${s.roomName ?? 'ruangan belum diatur'} • mulai ${s.startTime} WIB',
         _nextOccurrence(day, minutes),
         NotificationDetails(android: _classDetails()),
@@ -274,7 +300,7 @@ class LocalNotificationService {
     if (!isSupported) throw 'Notifikasi hanya tersedia di aplikasi Android.';
     final granted = await requestPermissions();
     if (!granted) {
-      throw 'Izin notifikasi ditolak. Aktifkan di Pengaturan > Aplikasi > tugas_akhir > Notifikasi.';
+      throw 'Izin notifikasi ditolak. Aktifkan di Pengaturan > Aplikasi > CampusPulse > Notifikasi.';
     }
     await _plugin.show(
       _testId,
@@ -290,7 +316,7 @@ class LocalNotificationService {
     if (!isSupported) throw 'Notifikasi hanya tersedia di aplikasi Android.';
     final granted = await requestPermissions();
     if (!granted) {
-      throw 'Izin notifikasi ditolak. Aktifkan di Pengaturan > Aplikasi > tugas_akhir > Notifikasi.';
+      throw 'Izin notifikasi ditolak. Aktifkan di Pengaturan > Aplikasi > CampusPulse > Notifikasi.';
     }
     final mode = await _scheduleMode();
     await _plugin.zonedSchedule(

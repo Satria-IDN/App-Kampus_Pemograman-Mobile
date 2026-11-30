@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../../../core/services/geofence_service.dart';
+import '../../../../core/services/local_notification_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/dashboard_back_guard.dart';
 import '../../../../core/widgets/logout_dialog.dart';
 import '../../../auth/data/models/user_model.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
@@ -31,14 +34,6 @@ class LecturerDashboardScreen extends StatefulWidget {
 
 class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
   int _currentNavIndex = 0; // 0: Beranda, 1: Jadwal, 2: Riwayat, 3: Profil
-  String _selectedCategory = 'Reguler'; // Reguler, Workshop, Tamu
-  final TextEditingController _eventTitleCtrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _eventTitleCtrl.dispose();
-    super.dispose();
-  }
 
 
   final LecturerAcademicRepositoryImpl _academicRepo = LecturerAcademicRepositoryImpl();
@@ -69,19 +64,35 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
   // Sesi boleh dibuka mulai sekian menit sebelum jam mulai kuliah (sama dengan aturan di database)
   static const int _openLeadMinutes = 15;
 
-  /// Status buka-sesi sebuah matkul: hanya pada hari dan jam kuliah sesuai jadwal,
-  /// atau jika sesinya masih aktif (boleh dilanjutkan).
-  ({bool canOpen, String reason}) _courseOpenStatus(LecturerOverview o, CourseEntity c) {
+  /// Status buka-sesi sebuah matkul:
+  /// - Reguler: hanya pada hari dan jam kuliah sesuai jadwal, atau jika sesi aktif.
+  /// - Workshop / Tamu: boleh dibuka kapan saja selama ruangan tersedia dan tidak
+  ///   ada sesi aktif lain di mata kuliah yang sama.
+  ({bool canOpen, String reason}) _courseOpenStatus(
+    LecturerOverview o,
+    CourseEntity c, {
+    required String category,
+  }) {
     if (c.room == null) {
       return (canOpen: false, reason: 'Ruangan belum diatur admin');
     }
-    if (o.activeSessions.any((s) => s.courseId == c.id)) {
-      return (canOpen: true, reason: 'Sesi sedang aktif');
+
+    final active = o.activeSessions.where((s) => s.courseId == c.id).firstOrNull;
+    if (active != null) {
+      final activeLabel = SessionTypes.label(active.sessionType);
+      if (category == 'Reguler') {
+        return (canOpen: true, reason: 'Sesi $activeLabel sedang aktif (ketuk untuk lanjutkan)');
+      }
+      return (
+        canOpen: false,
+        reason: 'Ada sesi $activeLabel aktif — akhiri dulu untuk buat event baru',
+      );
     }
 
     // Event (workshop / kuliah tamu) boleh dibuka kapan saja oleh dosen pengampu
-    if (_selectedCategory != 'Reguler') {
-      return (canOpen: true, reason: 'Event $_selectedCategory: bisa dibuka kapan saja');
+    if (category != 'Reguler') {
+      final label = category == 'Tamu' ? 'Kuliah Tamu' : category;
+      return (canOpen: true, reason: '$label: bisa dibuka kapan saja di dalam radius ruangan');
     }
 
     final slots = o.schedules.where((s) => s.course.id == c.id).toList();
@@ -105,13 +116,9 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
     return (canOpen: false, reason: 'Di luar jadwal ($text)');
   }
 
-  // Dosen memilih mata kuliah yang diampu; hanya matkul yang sedang waktunya yang bisa dibuka
-  Future<void> _openCoursePicker() async {
-    if (_selectedCategory != 'Reguler' && _eventTitleCtrl.text.trim().length < 3) {
-      _showMessage('Isi judul event dulu (minimal 3 karakter).');
-      return;
-    }
-
+  // Sheet terpadu 1 pintu untuk memilih kategori (Reguler / Workshop / Kuliah Tamu),
+  // judul event (jika non-reguler), dan mata kuliah induk.
+  Future<void> _openCoursePicker({String initialCategory = 'Reguler'}) async {
     final o = _overview;
     if (o == null) {
       _showMessage('Data perkuliahan belum termuat. Coba lagi sebentar.');
@@ -122,66 +129,42 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
       return;
     }
 
-    final selected = await showModalBottomSheet<CourseEntity>(
+    final picked = await showModalBottomSheet<({CourseEntity course, String category, String? eventTitle})>(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Pilih Mata Kuliah',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                _selectedCategory == 'Reguler'
-                    ? 'Sesi reguler hanya bisa dibuka pada hari dan jam kuliah sesuai jadwal.'
-                    : 'Kategori $_selectedCategory: event bisa dibuka kapan saja.',
-                style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
-              ),
-              const SizedBox(height: 8),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: o.courses.map((c) {
-                    final st = _courseOpenStatus(o, c);
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      enabled: st.canOpen,
-                      title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text(
-                        '${c.code} • ${c.room?.name ?? 'Tanpa ruangan'}\n${st.reason}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: st.canOpen ? AppColors.textGrey : AppColors.badgeOrange,
-                        ),
-                      ),
-                      isThreeLine: true,
-                      trailing: Icon(
-                        st.canOpen ? Icons.chevron_right_rounded : Icons.lock_clock_rounded,
-                        color: st.canOpen ? AppColors.textGrey : AppColors.badgeOrange,
-                      ),
-                      onTap: st.canOpen ? () => Navigator.pop(ctx, c) : null,
-                    );
-                  }).toList(),
-                ),
-              ),
-            ],
-          ),
-        ),
+      builder: (_) => _OpenSessionSheet(
+        overview: o,
+        initialCategory: initialCategory,
+        statusResolver: (course, category) => _courseOpenStatus(o, course, category: category),
       ),
     );
 
-    if (selected == null || !mounted) return;
-    await _startOrOpenClassSession(selected);
+    if (picked == null || !mounted) return;
+    await _startOrOpenClassSession(
+      picked.course,
+      sessionType: picked.category,
+      eventTitle: picked.eventTitle,
+    );
   }
 
   // Membuat atau mengambil sesi kelas aktif via ClassSessionService
-  Future<void> _startOrOpenClassSession(CourseEntity course) async {
+  Future<void> _startOrOpenClassSession(
+    CourseEntity course, {
+    String sessionType = 'Reguler',
+    String? eventTitle,
+  }) async {
+    final alreadyActive = _overview?.activeSessions.any((s) => s.courseId == course.id) ?? false;
+    final room = course.room;
+
+    if (!alreadyActive && room == null) {
+      _showMessage(
+        'Mata kuliah ${course.code} belum memiliki ruangan. Minta admin menetapkan titik GPS ruangannya.',
+      );
+      return;
+    }
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -189,18 +172,35 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
     );
 
     try {
+      // Validasi GPS dosen saat membuka sesi baru: dosen wajib berada di dalam radius ruangan
+      if (!alreadyActive && room != null) {
+        final geoResult = await GeofenceService.validateUserLocation(
+          targetLat: room.lat,
+          targetLng: room.lng,
+          radiusInMeters: room.radiusMeter.toDouble(),
+          bufferTolerance: 0.0,
+        );
+
+        if (!geoResult.isWithinRange) {
+          if (!mounted) return;
+          Navigator.pop(context); // Tutup dialog loading
+          await _showLecturerOutOfRangeDialog(geoResult, room.name, room.radiusMeter.toDouble());
+          return;
+        }
+      }
+
       final session = await ClassSessionService.getOrCreateActiveSession(
         lecturerId: widget.user?.id,
         course: course,
-        sessionType: _selectedCategory,
-        eventTitle: _selectedCategory == 'Reguler' ? null : _eventTitleCtrl.text.trim(),
+        sessionType: sessionType,
+        eventTitle: sessionType == 'Reguler' ? null : eventTitle?.trim(),
       );
 
       if (!mounted) return;
       Navigator.pop(context); // Tutup dialog loading
-      _eventTitleCtrl.clear();
 
       // Masuk ke mode proyektor dengan data sesi riil
+      final resolvedType = SessionTypes.normalize(session['session_type']?.toString());
       await Navigator.push(
         context,
         MaterialPageRoute(
@@ -208,6 +208,8 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
             sessionId: session['id'].toString(),
             courseName: (session['event_title'] ?? course.name).toString(),
             roomName: course.room?.name ?? '-',
+            sessionType: resolvedType,
+            parentCourseName: resolvedType == 'reguler' ? null : course.name,
           ),
         ),
       );
@@ -219,12 +221,68 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
     }
   }
 
+  Future<void> _showLecturerOutOfRangeDialog(
+    GeofenceResult geoResult,
+    String roomName,
+    double radius,
+  ) async {
+    if (geoResult.distanceInMeters < 0) {
+      _showMessage(geoResult.errorMessage ?? 'Gagal memverifikasi lokasi GPS ruangan.');
+      return;
+    }
+
+    final over = geoResult.distanceInMeters - radius;
+    final overText = LocalNotificationService.formatDistance(over < 0 ? 0 : over);
+    final distText = LocalNotificationService.formatDistance(geoResult.distanceInMeters);
+    final limitText = LocalNotificationService.formatDistance(radius);
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.location_off_rounded, color: AppColors.badgeRed),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Di Luar Radius Ruangan',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Untuk mencegah kecurangan, dosen harus berada di dalam radius $roomName saat membuka sesi.\n\n'
+          '• Jarak Anda saat ini: $distText\n'
+          '• Batas radius ruangan: $limitText\n'
+          '• Perlu mendekat sekitar: $overText',
+          style: const TextStyle(fontSize: 13, color: AppColors.textDark, height: 1.45),
+        ),
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Mengerti', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final lecturerName = widget.user?.name ?? 'Dosen';
     final lecturerNidn = widget.user?.identifierId ?? '-';
 
-    return Scaffold(
+    return DashboardBackGuard(
+      currentTabIndex: _currentNavIndex,
+      onGoHome: () => setState(() => _currentNavIndex = 0),
+      child: Scaffold(
       backgroundColor: AppColors.background,
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       floatingActionButton: FloatingActionButton(
@@ -264,6 +322,7 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -549,6 +608,8 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
           sessionId: s.sessionId,
           courseName: s.displayTitle,
           roomName: s.roomName ?? '-',
+          sessionType: s.sessionType,
+          parentCourseName: s.isEvent ? s.courseName : null,
         ),
       ),
     );
@@ -779,17 +840,50 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              focus != null ? 'SESI YANG SEDANG BERLANGSUNG' : 'KONTROL SESI PRESENSI',
-              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textGrey),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  focus != null ? 'SESI YANG SEDANG BERLANGSUNG' : 'KONTROL SESI PRESENSI',
+                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textGrey),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(color: const Color(0xFFEEF2FF), borderRadius: BorderRadius.circular(8)),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.sync_rounded, size: 12, color: AppColors.primary),
+                      SizedBox(width: 4),
+                      Text(
+                        'Dynamic QR (30s)',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.primary),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 10),
             Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: const Color(0xFFEEF2FF), borderRadius: BorderRadius.circular(12)),
-                  child: const Icon(Icons.menu_book_rounded, color: AppColors.primary, size: 22),
+                  decoration: BoxDecoration(
+                    color: (focus != null && focus.sessionType != 'reguler')
+                        ? const Color(0xFFFFF7ED)
+                        : const Color(0xFFEEF2FF),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    (focus != null && focus.sessionType != 'reguler')
+                        ? Icons.event_available_rounded
+                        : Icons.menu_book_rounded,
+                    color: (focus != null && focus.sessionType != 'reguler')
+                        ? AppColors.badgeOrange
+                        : AppColors.primary,
+                    size: 22,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -804,7 +898,7 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
                       Text(
                         focus != null
                             ? '${focus.roomName ?? '-'} • ${SessionTypes.label(focus.sessionType)} • ${focus.present}/${focus.enrolled} hadir'
-                            : 'Pilih mata kuliah untuk membuka sesi presensi',
+                            : 'Buka kelas reguler atau event (Workshop / Kuliah Tamu)',
                         style: const TextStyle(fontSize: 12, color: AppColors.textGrey),
                       ),
                     ],
@@ -813,68 +907,6 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
               ],
             ),
             const SizedBox(height: 14),
-
-            if (focus == null) ...[
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Kategori Sesi:',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textGrey),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: const Color(0xFFEEF2FF), borderRadius: BorderRadius.circular(8)),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.sync_rounded, size: 12, color: AppColors.primary),
-                        SizedBox(width: 4),
-                        Text(
-                          'Dynamic QR Aktif (30s)',
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.primary),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  _buildCategoryChip('Reguler', Icons.check_circle_rounded),
-                  const SizedBox(width: 8),
-                  _buildCategoryChip('Workshop', Icons.build_circle_outlined),
-                  const SizedBox(width: 8),
-                  _buildCategoryChip('Tamu', Icons.groups_outlined),
-                ],
-              ),
-              if (_selectedCategory != 'Reguler') ...[
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _eventTitleCtrl,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    labelText: 'Judul event',
-                    hintText: _selectedCategory == 'Tamu'
-                        ? 'Contoh: Kuliah Tamu AI di Industri'
-                        : 'Contoh: Workshop Flutter Dasar',
-                    isDense: true,
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Event bisa dibuka kapan saja dan absennya tidak dihitung alpa.',
-                  style: TextStyle(fontSize: 10, color: AppColors.textGrey),
-                ),
-              ],
-              const SizedBox(height: 14),
-            ],
 
             // Ruang & Geofence
             Container(
@@ -904,9 +936,9 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
-            // Tombol buka / lanjutkan sesi (mode proyektor)
+            // Tombol utama: buka sesi baru atau lanjutkan sesi aktif
             SizedBox(
               width: double.infinity,
               height: 48,
@@ -932,10 +964,35 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
                     ),
                     Text(
-                      focus != null ? 'Kembali ke Mode Proyektor' : 'Siap Rilis QR Code (Mode Proyektor)',
+                      focus != null
+                          ? 'Kembali ke Mode Proyektor'
+                          : 'Pilih Reguler, Workshop, atau Kuliah Tamu',
                       style: const TextStyle(fontSize: 9, color: Color(0xFFD6E4FF)),
                     ),
                   ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            // Tombol cepat Event (Workshop / Kuliah Tamu) — selalu tampil bahkan saat ada sesi aktif
+            SizedBox(
+              width: double.infinity,
+              height: 42,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.badgeOrange,
+                  side: const BorderSide(color: Color(0xFFFED7AA)),
+                  backgroundColor: const Color(0xFFFFF7ED),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: () => _openCoursePicker(initialCategory: 'Workshop'),
+                icon: const Icon(Icons.event_available_rounded, size: 17),
+                label: Text(
+                  focus != null
+                      ? 'Buka Event / Sesi Lain (Workshop • Tamu)'
+                      : 'Buka Event (Workshop / Kuliah Tamu)',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                 ),
               ),
             ),
@@ -1325,10 +1382,41 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
         ),
         Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: const Color(0xFFE2E8F0))),
-              child: const Icon(Icons.notifications_none_rounded, color: AppColors.textDark, size: 20),
+            // Lonceng kanan atas: buka pengajuan dispensasi mahasiswa
+            InkWell(
+              onTap: () {
+                final o = _overview;
+                if (o == null) {
+                  _showMessage('Data perkuliahan sedang dimuat.');
+                  return;
+                }
+                _openDispensationReview(o);
+              },
+              customBorder: const CircleBorder(),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: const Icon(Icons.notifications_none_rounded, color: AppColors.textDark, size: 20),
+                  ),
+                  if ((_overview?.pendingDispensations.isNotEmpty ?? false))
+                    Positioned(
+                      right: 2,
+                      top: 2,
+                      child: Container(
+                        width: 9,
+                        height: 9,
+                        decoration: const BoxDecoration(color: AppColors.badgeRed, shape: BoxShape.circle),
+                      ),
+                    ),
+                ],
+              ),
             ),
             const SizedBox(width: 8),
             // Foto profil kanan atas: ketuk untuk membuka tab Profil
@@ -1363,29 +1451,6 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
     );
   }
 
-  Widget _buildCategoryChip(String label, IconData icon) {
-    final isSelected = _selectedCategory == label;
-    return InkWell(
-      onTap: () => setState(() => _selectedCategory = label),
-      borderRadius: BorderRadius.circular(20),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.badgeGreen : const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: isSelected ? Colors.white : AppColors.textGrey),
-            const SizedBox(width: 4),
-            Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isSelected ? Colors.white : AppColors.textGrey)),
-          ],
-        ),
-      ),
-    );
-  }
 
   Widget _buildMetricTile({required String count, required String label, required String sublabel, required Color accentColor, required Color bgColor}) {
     return Container(
@@ -1581,6 +1646,282 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
             Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primary)),
             const SizedBox(height: 2),
             Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textGrey)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet 1 pintu untuk membuka sesi Reguler, Workshop, atau Kuliah Tamu.
+class _OpenSessionSheet extends StatefulWidget {
+  final LecturerOverview overview;
+  final String initialCategory;
+  final ({bool canOpen, String reason}) Function(CourseEntity course, String category) statusResolver;
+
+  const _OpenSessionSheet({
+    required this.overview,
+    required this.initialCategory,
+    required this.statusResolver,
+  });
+
+  @override
+  State<_OpenSessionSheet> createState() => _OpenSessionSheetState();
+}
+
+class _OpenSessionSheetState extends State<_OpenSessionSheet> {
+  late String _category = widget.initialCategory;
+  final TextEditingController _titleCtrl = TextEditingController();
+  String? _titleError;
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _isEvent => _category != 'Reguler';
+
+  void _selectCategory(String value) {
+    setState(() {
+      _category = value;
+      _titleError = null;
+    });
+  }
+
+  void _onPickCourse(CourseEntity course) {
+    if (_isEvent) {
+      final title = _titleCtrl.text.trim();
+      if (title.length < 3) {
+        setState(() => _titleError = 'Isi judul event minimal 3 karakter dulu.');
+        return;
+      }
+      Navigator.pop(context, (course: course, category: _category, eventTitle: title));
+      return;
+    }
+    Navigator.pop(context, (course: course, category: _category, eventTitle: null));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final maxHeight = MediaQuery.of(context).size.height * 0.85;
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(18, 10, 18, 12 + bottomInset),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Buka Sesi / Event',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: _isEvent ? const Color(0xFFFFF7ED) : const Color(0xFFEEF2FF),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      _isEvent ? 'Event Matkul' : 'Sesuai Jadwal',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: _isEvent ? AppColors.badgeOrange : AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Langkah 1: Pilih Kategori Sesi
+              const Text(
+                '1. Pilih Kategori Sesi',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textGrey),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _categoryChip(
+                      value: 'Reguler',
+                      label: 'Reguler',
+                      icon: Icons.menu_book_rounded,
+                      activeColor: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _categoryChip(
+                      value: 'Workshop',
+                      label: 'Workshop',
+                      icon: Icons.build_circle_outlined,
+                      activeColor: AppColors.badgeOrange,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _categoryChip(
+                      value: 'Tamu',
+                      label: 'Kuliah Tamu',
+                      icon: Icons.groups_outlined,
+                      activeColor: AppColors.badgeOrange,
+                    ),
+                  ),
+                ],
+              ),
+
+              // Langkah 2: Judul Event (hanya saat Workshop / Kuliah Tamu)
+              if (_isEvent) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  '2. Judul Event (wajib)',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textGrey),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _titleCtrl,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: (_) {
+                    if (_titleError != null) setState(() => _titleError = null);
+                  },
+                  decoration: InputDecoration(
+                    hintText: _category == 'Tamu'
+                        ? 'Contoh: Guest Lecture Mobile Architecture'
+                        : 'Contoh: Workshop Flutter Dasar',
+                    errorText: _titleError,
+                    isDense: true,
+                    filled: true,
+                    fillColor: const Color(0xFFFFFBF5),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFFFED7AA)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFFFED7AA)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppColors.badgeOrange, width: 1.5),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Event boleh dibuka di luar jam jadwal reguler dan absennya tidak dihitung alpa.',
+                  style: TextStyle(fontSize: 10, color: AppColors.textGrey),
+                ),
+              ],
+
+              const SizedBox(height: 14),
+              Text(
+                _isEvent ? '3. Pilih Mata Kuliah Induk' : '2. Pilih Mata Kuliah',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textGrey),
+              ),
+              const SizedBox(height: 6),
+
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: widget.overview.courses.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  itemBuilder: (_, idx) {
+                    final c = widget.overview.courses[idx];
+                    final st = widget.statusResolver(c, _category);
+                    final accent = _isEvent ? AppColors.badgeOrange : AppColors.primary;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(vertical: 2),
+                      enabled: st.canOpen,
+                      title: Text(
+                        c.name,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: st.canOpen ? AppColors.textDark : AppColors.textGrey,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${c.code} • ${c.room?.name ?? 'Tanpa ruangan'}\n${st.reason}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: st.canOpen ? AppColors.textGrey : AppColors.badgeOrange,
+                        ),
+                      ),
+                      isThreeLine: true,
+                      trailing: Icon(
+                        st.canOpen ? Icons.arrow_forward_ios_rounded : Icons.lock_clock_rounded,
+                        size: st.canOpen ? 16 : 20,
+                        color: st.canOpen ? accent : AppColors.badgeOrange,
+                      ),
+                      onTap: st.canOpen ? () => _onPickCourse(c) : null,
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _categoryChip({
+    required String value,
+    required String label,
+    required IconData icon,
+    required Color activeColor,
+  }) {
+    final isSelected = _category == value;
+    return InkWell(
+      onTap: () => _selectCategory(value),
+      borderRadius: BorderRadius.circular(12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected ? activeColor : const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? activeColor : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 14, color: isSelected ? Colors.white : AppColors.textGrey),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: isSelected ? Colors.white : AppColors.textDark,
+                ),
+              ),
+            ),
           ],
         ),
       ),

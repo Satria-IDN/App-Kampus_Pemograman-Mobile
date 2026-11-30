@@ -158,20 +158,60 @@ class StudentAcademicRepositoryImpl implements StudentAcademicRepository {
       ));
     }
 
-    // 4. Sesi aktif milik mata kuliah mahasiswa
+    // 4. Sesi aktif & daftar event (Workshop / Kuliah Tamu) milik mata kuliah mahasiswa
     final activeSessions = <ActiveSessionInfo>[];
     final activeByCourse = <String, String>{};
-    for (final s in sessions.where((s) => s['is_active'] == true)) {
+    final events = <CourseEventItem>[];
+
+    for (final s in sessions) {
       final courseId = s['course_id'] as String?;
       if (courseId == null) continue;
-      activeByCourse.putIfAbsent(courseId, () => s['id'] as String);
-      activeSessions.add(ActiveSessionInfo(
-        sessionId: s['id'] as String,
-        courseCode: (s['course_code'] ?? '').toString(),
-        courseName: _displayName(s, ''),
-        roomName: s['room_name']?.toString(),
-      ));
+      final sessionId = s['id'] as String;
+      final isActive = s['is_active'] == true;
+      final type = _normalizeType(s['session_type']?.toString());
+      final rawTitle = (s['event_title'] ?? '').toString().trim();
+      final baseCourseName = (s['course_name'] ?? '').toString();
+
+      if (isActive) {
+        activeByCourse.putIfAbsent(courseId, () => sessionId);
+        activeSessions.add(ActiveSessionInfo(
+          sessionId: sessionId,
+          courseCode: (s['course_code'] ?? '').toString(),
+          courseName: _displayName(s, ''),
+          roomName: s['room_name']?.toString(),
+          sessionType: type,
+          eventTitle: rawTitle.isEmpty ? null : rawTitle,
+        ));
+      }
+
+      if (type != 'reguler') {
+        final attended = attendanceBySession.containsKey(sessionId);
+        final wasHeld = isActive || attended || _attendeeCount(s['attendance_logs']) > 0;
+        if (wasHeld) {
+          events.add(CourseEventItem(
+            sessionId: sessionId,
+            courseCode: (s['course_code'] ?? '').toString(),
+            courseName: baseCourseName,
+            title: rawTitle.isEmpty ? baseCourseName : rawTitle,
+            sessionType: type,
+            roomName: s['room_name']?.toString(),
+            time: _parseTime(s['started_at'] ?? s['created_at']),
+            isActive: isActive,
+            attended: attended,
+          ));
+        }
+      }
     }
+
+    // Urutkan event: yang sedang berlangsung di atas, lalu terbaru
+    events.sort((a, b) {
+      if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
+      final ta = a.time, tb = b.time;
+      if (ta == null && tb == null) return 0;
+      if (ta == null) return 1;
+      if (tb == null) return -1;
+      return tb.compareTo(ta);
+    });
 
     // 5. Jadwal mingguan
     final schedules = <ScheduleItem>[];
@@ -230,6 +270,7 @@ class StudentAcademicRepositoryImpl implements StudentAcademicRepository {
       courses: summaries,
       schedules: schedules,
       activeSessions: activeSessions,
+      events: events,
       history: history,
       dispensations: dispensations,
     );
