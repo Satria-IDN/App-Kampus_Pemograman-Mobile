@@ -37,6 +37,7 @@ class LecturerSessionRecord {
   final String? roomName;
   final String sessionType; // reguler | workshop | kuliah_tamu
   final String? eventTitle; // judul event (workshop / kuliah tamu)
+  final String? topic; // materi pertemuan (berita acara), diisi dosen
   final DateTime? startedAt;
   final bool isActive;
   final int meetingNumber;
@@ -51,6 +52,7 @@ class LecturerSessionRecord {
     this.roomName,
     required this.sessionType,
     this.eventTitle,
+    this.topic,
     this.startedAt,
     required this.isActive,
     required this.meetingNumber,
@@ -66,9 +68,30 @@ class LecturerSessionRecord {
   /// Nama yang ditampilkan: judul event bila ada, selain itu nama mata kuliah.
   String get displayTitle => hasEventTitle ? eventTitle! : courseName;
 
-  /// Judul untuk daftar riwayat.
-  String get listTitle =>
-      hasEventTitle ? '$eventTitle • $courseName' : '$courseName - Pertemuan $meetingNumber';
+  /// Judul untuk daftar riwayat. Nomor pertemuan hanya untuk sesi reguler yang terlaksana.
+  String get listTitle {
+    if (hasEventTitle) return '$eventTitle • $courseName';
+    if (isEvent) return '$courseName - Event';
+    if (meetingNumber > 0) return '$courseName - Pertemuan $meetingNumber';
+    return '$courseName - Sesi tanpa kehadiran';
+  }
+
+  /// Salinan dengan materi yang diperbarui.
+  LecturerSessionRecord withTopic(String? newTopic) => LecturerSessionRecord(
+        sessionId: sessionId,
+        courseId: courseId,
+        courseName: courseName,
+        roomName: roomName,
+        sessionType: sessionType,
+        eventTitle: eventTitle,
+        topic: newTopic,
+        startedAt: startedAt,
+        isActive: isActive,
+        meetingNumber: meetingNumber,
+        enrolled: enrolled,
+        present: present,
+        excused: excused,
+      );
 
   /// Sesi dianggap terlaksana bila masih aktif atau ada yang hadir.
   /// Sesi tertutup tanpa satu pun kehadiran tidak dihitung (misalnya salah buka).

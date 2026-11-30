@@ -103,6 +103,48 @@ class StudentAcademicRepositoryImpl implements StudentAcademicRepository {
         }
       }
 
+      // Kehadiran per pertemuan (untuk grafik): hanya sesi yang terlaksana
+      final timeline = <MeetingStatus>[];
+      for (final s in sessions.where((s) => s['course_id'] == id)) {
+        final att = attendanceBySession[s['id']];
+        final isActive = s['is_active'] == true;
+        final isRegular = _normalizeType(s['session_type']?.toString()) == 'reguler';
+        final t = _parseTime(s['started_at'] ?? s['created_at']);
+
+        String? status;
+        if (att != null) {
+          status = _normalizeStatus(att['status']?.toString());
+        } else if (!isActive && isRegular && _attendeeCount(s['attendance_logs']) > 0) {
+          status = (t == null ? null : approvedExcuse[_dayKey(id, t)]) ?? 'Alpa';
+        }
+        if (status == null) continue;
+
+        timeline.add(MeetingStatus(
+          number: 0,
+          time: t,
+          status: status,
+          isEvent: !isRegular,
+          title: (s['event_title'] ?? '').toString().trim(),
+        ));
+      }
+      timeline.sort((a, b) {
+        final ta = a.time, tb = b.time;
+        if (ta == null && tb == null) return 0;
+        if (ta == null) return -1;
+        if (tb == null) return 1;
+        return ta.compareTo(tb);
+      });
+      var meetingNo = 0;
+      final numberedTimeline = timeline
+          .map((m) => MeetingStatus(
+                number: m.isEvent ? 0 : ++meetingNo,
+                time: m.time,
+                status: m.status,
+                isEvent: m.isEvent,
+                title: m.title,
+              ))
+          .toList();
+
       summaries.add(CourseAttendanceSummary(
         courseId: id,
         code: c['course_code'] as String,
@@ -112,6 +154,7 @@ class StudentAcademicRepositoryImpl implements StudentAcademicRepository {
         attended: attended,
         excused: excused,
         alpa: alpa,
+        timeline: numberedTimeline,
       ));
     }
 

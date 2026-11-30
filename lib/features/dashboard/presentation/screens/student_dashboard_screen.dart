@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../../core/services/background_sync.dart';
 import '../../../../core/services/local_notification_service.dart';
+import '../../../../core/services/offline_cache_service.dart';
 import '../../../../core/services/session_service.dart';
+import '../../../../core/widgets/logout_dialog.dart';
+import '../../../../core/widgets/simple_charts.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/data/models/user_model.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
@@ -51,6 +54,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   StudentOverview? _overview;
   bool _isLoadingOverview = true;
   String? _overviewError;
+  bool _isOffline = false; // true bila data yang tampil berasal dari cache luring (FR-14)
 
   @override
   void initState() {
@@ -134,18 +138,67 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       setState(() {
         _overview = data;
         _isLoadingOverview = false;
+        _isOffline = false;
       });
+      OfflineCacheService.saveSchedules(studentId, data.schedules);
       _loadGrades();
       // Selaraskan pengingat kuliah dan peringatan alpa dengan data terbaru,
       // lalu aktifkan pengecekan berkala di latar belakang (aplikasi boleh tertutup)
       LocalNotificationService.instance.syncStudent(data).then((_) => BackgroundSync.register());
     } catch (e) {
       if (!mounted) return;
+
+      // Data lama masih tampil: cukup beri tahu bahwa pembaruan gagal.
+      if (_overview != null) {
+        setState(() {
+          _isLoadingOverview = false;
+          _isOffline = true;
+        });
+        return;
+      }
+
+      // Belum ada data: coba jadwal dari cache luring.
+      final cachedSchedules = await OfflineCacheService.loadSchedules(studentId);
+      if (!mounted) return;
       setState(() {
         _isLoadingOverview = false;
-        _overviewError = '$e';
+        if (cachedSchedules != null) {
+          _overview = StudentOverview(
+            courses: const [],
+            schedules: cachedSchedules,
+            activeSessions: const [],
+            history: const [],
+          );
+          _isOffline = true;
+        } else {
+          _overviewError = '$e';
+        }
       });
     }
+  }
+
+  Widget _offlineBanner() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.badgeOrange.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.cloud_off_rounded, size: 18, color: AppColors.badgeOrange),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'Mode luring: menampilkan jadwal tersimpan. Tarik layar ke bawah untuk memuat ulang.',
+              style: TextStyle(fontSize: 11, color: AppColors.textDark),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   static const List<String> _monthNames = [
@@ -182,7 +235,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: children,
+          children: [if (_isOffline) _offlineBanner(), ...children],
         ),
       ),
     );
@@ -295,13 +348,88 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         ? '${c.sks} SKS • $pct% hadir (${c.attended}/${c.totalMeetings})'
         : '${c.sks} SKS • belum ada pertemuan';
 
-    return _buildAlpaCard(
+    final card = _buildAlpaCard(
       courseTitle: c.name,
       sks: detail,
       alpaCount: '${c.alpa} / ${CourseAttendanceSummary.maxAlpa} Alpa',
       statusNote: note,
       isCritical: c.isCritical,
       badgeColor: color,
+    );
+
+    if (c.timeline.isEmpty) return card;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [card, const SizedBox(height: 6), _meetingStrip(c)],
+    );
+  }
+
+  // Kehadiran per pertemuan: satu kotak berwarna untuk tiap pertemuan
+  Widget _meetingStrip(CourseAttendanceSummary c) {
+    Color colorFor(String status) {
+      switch (status) {
+        case 'Hadir':
+          return AppColors.badgeGreen;
+        case 'Izin':
+        case 'Sakit':
+          return AppColors.badgeOrange;
+        default:
+          return AppColors.badgeRed;
+      }
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Kehadiran per pertemuan',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textDark),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: c.timeline.map((m) {
+              final color = colorFor(m.status);
+              final message = m.isEvent
+                  ? '${m.title.isEmpty ? 'Event' : m.title}: ${m.status}'
+                  : 'Pertemuan ${m.number}: ${m.status}';
+              return Tooltip(
+                message: message,
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: color),
+                  ),
+                  child: Text(
+                    m.isEvent ? 'E' : '${m.number}',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 8),
+          const ChartLegend(items: [
+            LegendItem(AppColors.badgeGreen, 'Hadir'),
+            LegendItem(AppColors.badgeOrange, 'Izin / sakit'),
+            LegendItem(AppColors.badgeRed, 'Alpa'),
+            LegendItem(Color(0xFF94A3B8), 'E = event'),
+          ]),
+        ],
+      ),
     );
   }
 
@@ -844,6 +972,13 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
           onPressed: () async {
+            final confirmed = await showLogoutConfirmDialog(
+              context,
+              title: 'Keluar dari Akun?',
+              message:
+                  'Pengingat kuliah otomatis dan cache jadwal luring di perangkat ini akan ikut dihapus. Yakin ingin keluar?',
+            );
+            if (!confirmed || !mounted) return;
             final navigator = Navigator.of(context);
             await BackgroundSync.cancel();
             await LocalNotificationService.instance.cancelAll();
@@ -1078,8 +1213,12 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
 
                       isProcessingScan = true;
 
-                      // A. Validasi Token Kriptografi Dynamic QR
-                      final isValidToken = QrTokenService.validateToken(code);
+                      // A. Validasi cepat token QR. Payload aman (v2) hanya dicek masa berlakunya
+                      //    di sini; token HMAC-nya diperiksa server (FR-15).
+                      final isSecure = QrTokenService.isSecurePayload(code);
+                      final isValidToken = isSecure
+                          ? QrTokenService.isBlockFresh(code)
+                          : QrTokenService.validateToken(code);
 
                       if (isValidToken) {
                         Navigator.pop(ctx); // Tutup scanner kamera
@@ -1132,13 +1271,29 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                             return;
                           }
 
-                          // F. Catat presensi ke database via RPC Stored Procedure
-                          final response = await AttendanceService.submitAttendance(
-                            sessionId: sessionId,
-                            studentId: currentUserId,
-                            distance: geoResult.distanceInMeters,
-                            isMocked: geoResult.isMocked,
-                          );
+                          // F. Catat presensi ke database via RPC Stored Procedure.
+                          //    QR v2: server memeriksa token HMAC dan menghitung jarak sendiri.
+                          final Map<String, dynamic> response;
+                          final lat = geoResult.latitude;
+                          final lng = geoResult.longitude;
+                          if (isSecure && lat != null && lng != null) {
+                            response = await AttendanceService.submitSecureAttendance(
+                              sessionId: sessionId,
+                              studentId: currentUserId,
+                              timeBlock: (payload['time_block'] as num).toInt(),
+                              token: payload['token'].toString(),
+                              latitude: lat,
+                              longitude: lng,
+                              isMocked: geoResult.isMocked,
+                            );
+                          } else {
+                            response = await AttendanceService.submitAttendance(
+                              sessionId: sessionId,
+                              studentId: currentUserId,
+                              distance: geoResult.distanceInMeters,
+                              isMocked: geoResult.isMocked,
+                            );
+                          }
 
                           if (!context.mounted) return;
 
@@ -1365,10 +1520,15 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
               child: const Icon(Icons.notifications_none_rounded, color: AppColors.textDark, size: 20),
             ),
             const SizedBox(width: 8),
-            const CircleAvatar(
-              radius: 17,
-              backgroundColor: Color(0xFFE0E7FF),
-              child: Icon(Icons.person, color: AppColors.primary, size: 20),
+            // Foto profil kanan atas: ketuk untuk membuka tab Profil
+            InkWell(
+              onTap: () => setState(() => _currentNavIndex = 3),
+              customBorder: const CircleBorder(),
+              child: const CircleAvatar(
+                radius: 17,
+                backgroundColor: Color(0xFFE0E7FF),
+                child: Icon(Icons.person, color: AppColors.primary, size: 20),
+              ),
             ),
           ],
         ),

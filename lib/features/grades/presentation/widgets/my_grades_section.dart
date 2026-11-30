@@ -1,32 +1,24 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/simple_charts.dart';
 import '../../domain/entities/grade_entities.dart';
 
-/// Nilai mahasiswa per mata kuliah beserta ringkasan kelas (data yang sama dengan milik dosen).
+/// Nilai mahasiswa per mata kuliah, lengkap dengan grafik yang sama dengan milik dosen:
+/// sebaran nilai kelas (huruf milik mahasiswa ditebalkan) dan perbandingan nilai
+/// mahasiswa dengan rata-rata kelas per komponen.
 class MyGradesSection extends StatelessWidget {
   final List<MyCourseGrade> grades;
 
   const MyGradesSection({super.key, required this.grades});
 
-  Color _letterColor(String? letter) {
-    switch (letter) {
-      case 'A':
-      case 'B':
-        return AppColors.badgeGreen;
-      case 'C':
-        return AppColors.badgeOrange;
-      case 'D':
-      case 'E':
-        return AppColors.badgeRed;
-      default:
-        return AppColors.textGrey;
-    }
-  }
+  Color _letterColor(String? letter) => gradeLetterColors[letter] ?? AppColors.textGrey;
 
   String _score(double? v) {
     if (v == null) return '-';
     return v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
   }
+
+  String _percent(double w) => w == w.roundToDouble() ? w.toStringAsFixed(0) : w.toStringAsFixed(1);
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +31,7 @@ class MyGradesSection extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Nilai dari dosen pengampu, beserta ringkasan seluruh kelas.',
+          'Nilai dari dosen pengampu, beserta grafik yang sama dengan milik dosen.',
           style: TextStyle(fontSize: 11, color: AppColors.textGrey),
         ),
         const SizedBox(height: 10),
@@ -52,10 +44,14 @@ class MyGradesSection extends StatelessWidget {
     final letter = g.letter;
     final color = _letterColor(letter);
     final finalScore = g.finalScore;
+    final w = g.weights;
 
-    final dist = GradeCalculator.letters
-        .map((l) => '$l ${g.classDistribution[l] ?? 0}')
-        .join(' • ');
+    final components = <({String label, double? mine, double weight})>[
+      (label: 'Tugas', mine: g.tugas, weight: w.tugas),
+      (label: 'Kuis', mine: g.kuis, weight: w.kuis),
+      (label: 'UTS', mine: g.uts, weight: w.uts),
+      (label: 'UAS', mine: g.uas, weight: w.uas),
+    ].where((c) => c.weight > 0).toList();
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -95,12 +91,9 @@ class MyGradesSection extends StatelessWidget {
           Wrap(
             spacing: 8,
             runSpacing: 6,
-            children: [
-              _chip('Tugas ${_score(g.tugas)}'),
-              _chip('Kuis ${_score(g.kuis)}'),
-              _chip('UTS ${_score(g.uts)}'),
-              _chip('UAS ${_score(g.uas)}'),
-            ],
+            children: components
+                .map((c) => _chip('${c.label} ${_score(c.mine)} (${_percent(c.weight)}%)'))
+                .toList(),
           ),
           const SizedBox(height: 8),
           Text(
@@ -110,14 +103,89 @@ class MyGradesSection extends StatelessWidget {
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textDark),
           ),
           if (g.classCompleteCount > 0) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 14),
             Text(
-              'Rata-rata kelas: ${g.classAverage!.toStringAsFixed(1)} (${g.classCompleteCount} mahasiswa dinilai)',
-              style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
+              'Sebaran nilai kelas (${g.classCompleteCount} mahasiswa dinilai)',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textDark),
             ),
-            Text('Sebaran nilai kelas: $dist', style: const TextStyle(fontSize: 11, color: AppColors.textGrey)),
+            const SizedBox(height: 8),
+            DonutChart(
+              size: 112,
+              centerText: letter == null ? null : 'Nilai\nAnda $letter',
+              highlightLabel: letter,
+              slices: GradeCalculator.letters
+                  .map((l) => PieSlice(l, (g.classDistribution[l] ?? 0).toDouble(), gradeLetterColors[l]!))
+                  .toList(),
+            ),
+            if (g.classAverage != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Rata-rata kelas: ${g.classAverage!.toStringAsFixed(1)}',
+                style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
+              ),
+            ],
+          ],
+          if (g.hasAnyScore && components.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Text(
+              'Nilai Anda dibanding rata-rata kelas',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textDark),
+            ),
+            const SizedBox(height: 8),
+            ...components.map((c) => _compareRow(c.label, c.mine, g.classComponentAverages[c.label])),
+            const SizedBox(height: 4),
+            const ChartLegend(items: [
+              LegendItem(AppColors.primary, 'Nilai Anda'),
+              LegendItem(Color(0xFF94A3B8), 'Rata-rata kelas'),
+            ]),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _compareRow(String label, double? mine, double? classAvg) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 44,
+            child: Text(label, style: const TextStyle(fontSize: 11, color: AppColors.textGrey)),
+          ),
+          Expanded(
+            child: Column(
+              children: [
+                _bar(mine, AppColors.primary),
+                const SizedBox(height: 3),
+                _bar(classAvg, const Color(0xFF94A3B8)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 64,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(_score(mine), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textDark)),
+                Text(_score(classAvg), style: const TextStyle(fontSize: 10, color: AppColors.textGrey)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bar(double? value, Color color) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: LinearProgressIndicator(
+        value: value == null ? 0 : (value / 100).clamp(0.0, 1.0),
+        minHeight: 6,
+        backgroundColor: const Color(0xFFF1F5F9),
+        color: color,
       ),
     );
   }

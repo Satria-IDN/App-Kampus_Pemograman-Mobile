@@ -17,7 +17,17 @@ class UserModel extends UserEntity {
       name: json['name'] as String,
       role: json['role'] as String,
       ipk: json['ipk'] != null ? double.tryParse(json['ipk'].toString()) : null,
-      sksTotal: json['sks_total'] as int?,
+      sksTotal: (json['sks_total'] as num?)?.toInt(),
     );
   }
+
+  /// Bentuk yang sama dengan baris tabel `profiles` agar bisa dibaca kembali lewat [fromJson].
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'identifier_id': identifierId,
+        'name': name,
+        'role': role,
+        'ipk': ipk,
+        'sks_total': sksTotal,
+      };
 }

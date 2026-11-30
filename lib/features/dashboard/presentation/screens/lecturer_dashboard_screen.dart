@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/logout_dialog.dart';
 import '../../../auth/data/models/user_model.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
 import '../../../../core/services/class_session_service.dart';
@@ -10,6 +11,7 @@ import '../../../../core/constants/session_types.dart';
 import '../../../../core/widgets/session_type_filter_bar.dart';
 import '../../../dispensations/data/repositories/dispensation_repository_impl.dart';
 import '../../../grades/presentation/screens/lecturer_grades_screen.dart';
+import '../../../lecturer_academic/presentation/screens/lecturer_course_detail_screen.dart';
 import '../../../dispensations/domain/usecases/dispensation_usecases.dart';
 import '../../../dispensations/presentation/widgets/dispensation_review_sheet.dart';
 import '../../../lecturer_academic/data/repositories/lecturer_academic_repository_impl.dart';
@@ -374,6 +376,65 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
       child: Text(text, style: const TextStyle(fontSize: 12, color: AppColors.textGrey)),
     );
+  }
+
+  // Memilih mata kuliah (langsung bila hanya satu)
+  Future<CourseEntity?> _pickCourse(LecturerOverview o, String title) async {
+    if (o.courses.length == 1) return o.courses.first;
+    return showModalBottomSheet<CourseEntity>(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark)),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: o.courses
+                      .map((c) => ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            subtitle: Text('${c.code} • ${c.sks} SKS', style: const TextStyle(fontSize: 12)),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () => Navigator.pop(ctx, c),
+                          ))
+                      .toList(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Rincian dan grafik satu mata kuliah: kehadiran per pertemuan, nilai kelas, materi
+  Future<void> _openCourseDetail(LecturerOverview o) async {
+    if (o.courses.isEmpty) {
+      _showMessage('Belum ada mata kuliah yang diampu akun ini. Hubungi admin.');
+      return;
+    }
+    final selected = await _pickCourse(o, 'Rincian dan grafik untuk mata kuliah');
+    if (selected == null || !mounted) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LecturerCourseDetailScreen(
+          courseId: selected.id,
+          courseCode: selected.code,
+          courseName: selected.name,
+          sessions: o.sessions.where((s) => s.courseId == selected.id).toList(),
+        ),
+      ),
+    );
+    if (mounted) _loadOverview(); // materi pertemuan mungkin berubah
   }
 
   // Input nilai: pilih mata kuliah (bila lebih dari satu), lalu isi nilai seluruh peserta
@@ -967,6 +1028,42 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
           ),
         ),
       ),
+      const SizedBox(height: 12),
+
+      // Rincian per pertemuan dan grafik kelas
+      InkWell(
+        onTap: () => _openCourseDetail(o),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: const Color(0xFFF0FDF4), borderRadius: BorderRadius.circular(12)),
+                child: const Icon(Icons.insights_rounded, color: AppColors.badgeGreen, size: 20),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Rincian & Grafik Kelas', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textDark)),
+                    SizedBox(height: 2),
+                    Text('Kehadiran per pertemuan, sebaran nilai, materi', style: TextStyle(fontSize: 11, color: AppColors.textGrey)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.textGrey),
+            ],
+          ),
+        ),
+      ),
       const SizedBox(height: 20),
 
       // Daftar Perkuliahan Pekan Ini
@@ -1184,6 +1281,15 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
           onPressed: () async {
+            final hasActive = _overview?.activeSessions.isNotEmpty ?? false;
+            final confirmed = await showLogoutConfirmDialog(
+              context,
+              title: 'Keluar dari Akun Dosen?',
+              message: hasActive
+                  ? 'Masih ada sesi presensi yang aktif. Sesi akan tetap berjalan di server meski Anda keluar. Yakin ingin logout?'
+                  : 'Anda perlu login kembali untuk mengelola perkuliahan dan sesi presensi.',
+            );
+            if (!confirmed || !mounted) return;
             final navigator = Navigator.of(context);
             await SessionService.clearSession();
             navigator.pushReplacement(
@@ -1225,10 +1331,15 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
               child: const Icon(Icons.notifications_none_rounded, color: AppColors.textDark, size: 20),
             ),
             const SizedBox(width: 8),
-            const CircleAvatar(
-              radius: 17,
-              backgroundColor: Color(0xFFEDE9FE),
-              child: Icon(Icons.person, color: AppColors.primary, size: 20),
+            // Foto profil kanan atas: ketuk untuk membuka tab Profil
+            InkWell(
+              onTap: () => setState(() => _currentNavIndex = 3),
+              customBorder: const CircleBorder(),
+              child: const CircleAvatar(
+                radius: 17,
+                backgroundColor: Color(0xFFEDE9FE),
+                child: Icon(Icons.person, color: AppColors.primary, size: 20),
+              ),
             ),
           ],
         ),

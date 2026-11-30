@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/logout_dialog.dart';
 import '../../../auth/data/models/user_model.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
 import '../../../rooms/presentation/widgets/room_management_panel.dart';
@@ -279,22 +280,25 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
                   // Header Modal & Tombol Tambah
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text(
-                            'Kelola Akun Kampus',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textDark),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Manajemen hak akses & kredensial civitas akademika',
-                            style: TextStyle(fontSize: 12, color: AppColors.textGrey),
-                          ),
-                        ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: const [
+                            Text(
+                              'Kelola Akun Kampus',
+                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Manajemen hak akses & kredensial civitas akademika',
+                              style: TextStyle(fontSize: 12, color: AppColors.textGrey),
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 10),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primary,
@@ -668,7 +672,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
               title: const Text('Tambah Pengguna Baru', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               content: SizedBox(
-                width: 380,
+                width: double.maxFinite,
                 child: SingleChildScrollView(
                   child: Form(
                     key: formKey,
@@ -944,6 +948,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: () async {
+                final confirmed = await showLogoutConfirmDialog(
+                  context,
+                  title: 'Keluar dari Panel Admin?',
+                  message: 'Anda perlu login kembali untuk mengakses konfigurasi master data.',
+                );
+                if (!confirmed || !mounted) return;
                 final navigator = Navigator.of(context);
                 await SessionService.clearSession();
                 navigator.pushReplacement(
@@ -987,10 +997,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
               child: const Icon(Icons.notifications_none_rounded, color: AppColors.textDark, size: 20),
             ),
             const SizedBox(width: 8),
-            const CircleAvatar(
-              radius: 17,
-              backgroundColor: Color(0xFFEDE9FE),
-              child: Icon(Icons.manage_accounts_rounded, color: AppColors.primary, size: 20),
+            // Foto profil kanan atas: ketuk untuk membuka tab Profil
+            InkWell(
+              onTap: () => setState(() => _currentNavIndex = 3),
+              customBorder: const CircleBorder(),
+              child: const CircleAvatar(
+                radius: 17,
+                backgroundColor: Color(0xFFEDE9FE),
+                child: Icon(Icons.manage_accounts_rounded, color: AppColors.primary, size: 20),
+              ),
             ),
           ],
         ),

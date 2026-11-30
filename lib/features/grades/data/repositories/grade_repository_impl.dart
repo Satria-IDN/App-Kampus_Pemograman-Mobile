@@ -9,10 +9,27 @@ class GradeRepositoryImpl implements GradeRepository {
 
   static double? _num(dynamic v) => (v as num?)?.toDouble();
 
+  static GradeWeights _weightsFrom(Map<String, dynamic>? row) {
+    if (row == null) return GradeWeights.defaults;
+    final t = _num(row['weight_tugas']);
+    final k = _num(row['weight_kuis']);
+    final u = _num(row['weight_uts']);
+    final a = _num(row['weight_uas']);
+    if (t == null || k == null || u == null || a == null) return GradeWeights.defaults;
+    return GradeWeights(tugas: t, kuis: k, uts: u, uas: a);
+  }
+
+  static double? _avg(List<Map<String, dynamic>> rows, String key) {
+    final values = rows.map((g) => _num(g[key])).whereType<double>().toList();
+    return values.isEmpty ? null : values.reduce((a, b) => a + b) / values.length;
+  }
+
   @override
   Future<CourseGradeSheet> getCourseSheet(String courseId, String courseName) async {
     final enrolled = await _remote.fetchEnrolled(courseId);
     final grades = await _remote.fetchGrades(courseId);
+    final weightRows = await _remote.fetchWeights([courseId]);
+    final weights = _weightsFrom(weightRows.isEmpty ? null : weightRows.first);
 
     final byStudent = <String, Map<String, dynamic>>{
       for (final g in grades)
@@ -33,11 +50,17 @@ class GradeRepositoryImpl implements GradeRepository {
         kuis: g == null ? null : _num(g['kuis']),
         uts: g == null ? null : _num(g['uts']),
         uas: g == null ? null : _num(g['uas']),
+        weights: weights,
       ));
     }
     students.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-    return CourseGradeSheet(courseId: courseId, courseName: courseName, students: students);
+    return CourseGradeSheet(
+      courseId: courseId,
+      courseName: courseName,
+      weights: weights,
+      students: students,
+    );
   }
 
   @override
@@ -58,6 +81,16 @@ class GradeRepositoryImpl implements GradeRepository {
   }
 
   @override
+  Future<void> saveWeights(String courseId, GradeWeights weights) {
+    return _remote.updateWeights(courseId, {
+      'weight_tugas': weights.tugas,
+      'weight_kuis': weights.kuis,
+      'weight_uts': weights.uts,
+      'weight_uas': weights.uas,
+    });
+  }
+
+  @override
   Future<List<MyCourseGrade>> getMyGrades(String studentId) async {
     final enrollRows = await _remote.fetchEnrollmentsWithCourses(studentId);
     final courses = <Map<String, dynamic>>[];
@@ -67,11 +100,16 @@ class GradeRepositoryImpl implements GradeRepository {
     }
     final courseIds = courses.map((c) => c['id'] as String).toList();
     final allGrades = await _remote.fetchGradesForCourses(courseIds);
+    final weightRows = await _remote.fetchWeights(courseIds);
+    final weightsByCourse = <String, GradeWeights>{
+      for (final w in weightRows) w['id'].toString(): _weightsFrom(w),
+    };
 
     final result = <MyCourseGrade>[];
     for (final c in courses) {
       final id = c['id'] as String;
       final inCourse = allGrades.where((g) => g['course_id'] == id).toList();
+      final weights = weightsByCourse[id] ?? GradeWeights.defaults;
 
       // Ringkasan kelas hanya dari mahasiswa yang nilainya sudah lengkap
       final finals = <double>[];
@@ -81,6 +119,7 @@ class GradeRepositoryImpl implements GradeRepository {
           kuis: _num(g['kuis']),
           uts: _num(g['uts']),
           uas: _num(g['uas']),
+          weights: weights,
         );
         if (f != null) finals.add(f);
       }
@@ -99,9 +138,16 @@ class GradeRepositoryImpl implements GradeRepository {
         kuis: mine == null ? null : _num(mine['kuis']),
         uts: mine == null ? null : _num(mine['uts']),
         uas: mine == null ? null : _num(mine['uas']),
+        weights: weights,
         classDistribution: GradeCalculator.distribution(finals),
         classAverage: finals.isEmpty ? null : finals.reduce((a, b) => a + b) / finals.length,
         classCompleteCount: finals.length,
+        classComponentAverages: {
+          'Tugas': _avg(inCourse, 'tugas'),
+          'Kuis': _avg(inCourse, 'kuis'),
+          'UTS': _avg(inCourse, 'uts'),
+          'UAS': _avg(inCourse, 'uas'),
+        },
       ));
     }
     result.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));

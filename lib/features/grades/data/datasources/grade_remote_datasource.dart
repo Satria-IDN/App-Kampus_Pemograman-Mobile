@@ -45,4 +45,27 @@ class GradeRemoteDataSource {
         .inFilter('course_id', courseIds);
     return List<Map<String, dynamic>>.from(rows);
   }
+
+  /// Bobot per mata kuliah. Bila kolom bobot belum ada di database, hasilnya kosong
+  /// sehingga aplikasi memakai bobot bawaan.
+  Future<List<Map<String, dynamic>>> fetchWeights(List<String> courseIds) async {
+    if (courseIds.isEmpty) return [];
+    try {
+      final rows = await _db
+          .from('courses')
+          .select('id, weight_tugas, weight_kuis, weight_uts, weight_uas')
+          .inFilter('id', courseIds);
+      return List<Map<String, dynamic>>.from(rows);
+    } on PostgrestException {
+      return [];
+    }
+  }
+
+  Future<void> updateWeights(String courseId, Map<String, dynamic> weights) async {
+    try {
+      await _db.from('courses').update(weights).eq('id', courseId);
+    } on PostgrestException catch (e) {
+      throw 'Gagal menyimpan bobot: ${e.message}. Pastikan SQL bobot_nilai.sql sudah dijalankan.';
+    }
+  }
 }

@@ -12,9 +12,9 @@ import '../../../session_roster/domain/entities/session_roster.dart';
 import '../../../session_roster/domain/usecases/get_session_roster.dart';
 
 /// Mode orientasi layar proyektor.
-/// landscape = bawaan PRD (layar di-mirror ke TV), portrait = QR ditunjukkan
-/// langsung dari layar HP, auto = mengikuti posisi HP.
-enum _OrientationMode { landscape, portrait, auto }
+/// auto = bawaan (otomatis mengikuti posisi & pengaturan rotasi HP tanpa perlu tekan tombol),
+/// landscape = kunci mendatar (untuk mirror ke proyektor/TV), portrait = kunci tegak.
+enum _OrientationMode { auto, landscape, portrait }
 
 class LecturerQrProjectorScreen extends StatefulWidget {
   final String sessionId;
@@ -36,9 +36,10 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
   final _supabase = Supabase.instance.client;
 
   String _currentQrPayload = '';
+  String? _qrSecret; // rahasia HMAC per sesi (FR-15); null = token lama
   int _secondsLeft = QrTokenService.tokenTtlSeconds;
   int _currentBlock = 0;
-  _OrientationMode _orientationMode = _OrientationMode.landscape;
+  _OrientationMode _orientationMode = _OrientationMode.auto;
   Timer? _qrRefreshTimer;
   RealtimeChannel? _attendanceChannel;
 
@@ -57,11 +58,12 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
     _enterProjectorMode();
     _fetchExistingAttendance();
     _loadRoster();
-    _startDynamicQrCycle();
+    _initQr();
     _subscribeToLiveAttendance();
   }
 
-  // FR-04: kunci landscape, sembunyikan status bar (immersive sticky), layar tetap menyala
+  // FR-04: sembunyikan status bar (immersive sticky), layar tetap menyala,
+  // dan orientasi default mengikuti posisi/pengaturan HP (bisa dikunci manual lewat tombol).
   void _enterProjectorMode() {
     _applyOrientation();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -90,12 +92,12 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
 
   String get _orientationLabel {
     switch (_orientationMode) {
-      case _OrientationMode.landscape:
-        return 'Landscape (mode proyektor)';
-      case _OrientationMode.portrait:
-        return 'Potret (tampil di HP)';
       case _OrientationMode.auto:
-        return 'Putar otomatis';
+        return 'Otomatis (ikuti HP)';
+      case _OrientationMode.landscape:
+        return 'Kunci Landscape (proyektor)';
+      case _OrientationMode.portrait:
+        return 'Kunci Potret';
     }
   }
 
@@ -135,23 +137,44 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
 
   Future<void> _confirmEndSession() async {
     final absent = _pendingEntries.where((e) => e.isAbsent).length;
-    final message = absent > 0
+    final statusNote = absent > 0
         ? 'Setelah diakhiri, mahasiswa tidak bisa lagi melakukan presensi. '
             '$absent mahasiswa yang belum hadir akan dihitung alpa.'
         : 'Setelah diakhiri, mahasiswa tidak bisa lagi melakukan presensi pada sesi ini.';
+    final message =
+        '$statusNote\n\n'
+        'Tips: jika HP hanya ingin dipakai sebentar, pilih "Tutup Layar Saja" atau tombol Kembali — '
+        'sesi tetap aktif dan bisa dilanjutkan lagi tanpa mengulang presensi yang sudah masuk.';
 
-    final confirmed = await showDialog<bool>(
+    final action = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text('Akhiri sesi presensi?'),
-        content: Text(message),
+        content: Text(message, style: const TextStyle(fontSize: 13, height: 1.4)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Akhiri')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('Batal')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'hide'),
+            child: const Text('Tutup Layar Saja'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.badgeRed,
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => Navigator.pop(ctx, 'end'),
+            child: const Text('Akhiri Sesi', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (action == 'hide') {
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    if (action != 'end') return;
 
     try {
       await ClassSessionService.endSession(widget.sessionId);
@@ -226,6 +249,12 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
   }
 
   // 2. Putar token QR dinamis setiap 30 detik (selaras dengan blok waktu token)
+  Future<void> _initQr() async {
+    _qrSecret = await ClassSessionService.getQrSecret(widget.sessionId);
+    if (!mounted) return;
+    _startDynamicQrCycle();
+  }
+
   void _startDynamicQrCycle() {
     _currentBlock = QrTokenService.currentBlock();
     _secondsLeft = QrTokenService.secondsRemaining();
@@ -246,7 +275,10 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
 
   void _generateNewQrToken() {
     // Panggil method generateSessionPayload langsung dari QrTokenService
-    final payload = QrTokenService.generateSessionPayload(widget.sessionId);
+    final payload = QrTokenService.generateSessionPayload(
+      widget.sessionId,
+      sessionSecret: _qrSecret,
+    );
     setState(() {
       _currentQrPayload = payload;
     });
@@ -292,57 +324,68 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isWideAppBar = MediaQuery.of(context).size.width >= 600;
+
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A), // Latar gelap elegan untuk proyektor
       appBar: AppBar(
         backgroundColor: const Color(0xFF1E293B),
+        foregroundColor: Colors.white,
         elevation: 0,
+        leading: IconButton(
+          tooltip: 'Kembali (sesi tetap aktif)',
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => Navigator.pop(context),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               widget.courseName,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
             ),
             Text(
-              '${widget.roomName} • Sesi Presensi Aktif',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+              '${widget.roomName} • Sesi Aktif',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Orientasi: $_orientationLabel (ketuk untuk ganti)',
+            tooltip: 'Orientasi: $_orientationLabel (ketuk untuk kunci/ubah)',
             icon: Icon(_orientationIcon, color: const Color(0xFF94A3B8), size: 20),
             onPressed: _cycleOrientation,
           ),
           TextButton.icon(
             onPressed: _confirmEndSession,
             icon: const Icon(Icons.stop_circle_outlined, color: Color(0xFFF87171), size: 18),
-            label: const Text(
-              'Akhiri Sesi',
-              style: TextStyle(color: Color(0xFFF87171), fontWeight: FontWeight.bold, fontSize: 12),
+            label: Text(
+              isWideAppBar ? 'Akhiri Sesi' : 'Akhiri',
+              style: const TextStyle(color: Color(0xFFF87171), fontWeight: FontWeight.bold, fontSize: 12),
             ),
           ),
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.badgeGreen.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.badgeGreen),
+          if (isWideAppBar)
+            Container(
+              margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.badgeGreen.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.badgeGreen),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.sensors_rounded, color: AppColors.badgeGreen, size: 16),
+                  SizedBox(width: 6),
+                  Text(
+                    'REALTIME RADAR',
+                    style: TextStyle(color: AppColors.badgeGreen, fontWeight: FontWeight.bold, fontSize: 11),
+                  ),
+                ],
+              ),
             ),
-            child: const Row(
-              children: [
-                Icon(Icons.sensors_rounded, color: AppColors.badgeGreen, size: 16),
-                SizedBox(width: 6),
-                Text(
-                  'REALTIME RADAR',
-                  style: TextStyle(color: AppColors.badgeGreen, fontWeight: FontWeight.bold, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
       body: LayoutBuilder(
@@ -449,6 +492,12 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
               'Pastikan mahasiswa berada di dalam radius presensi ruangan',
               textAlign: TextAlign.center,
               style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Keluar lewat tombol Kembali tidak menutup sesi — bisa dilanjutkan lagi kapan saja',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Color(0xFF475569), fontSize: 10),
             ),
           ],
         ),

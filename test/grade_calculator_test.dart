@@ -2,14 +2,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tugas_akhir/features/grades/domain/entities/grade_entities.dart';
 
 void main() {
+  group('GradeWeights', () {
+    test('bobot bawaan 20/10/30/40 berjumlah 100 dan valid', () {
+      expect(GradeWeights.defaults.total, closeTo(100, 0.0001));
+      expect(GradeWeights.defaults.isValid, isTrue);
+    });
+
+    test('bobot tidak valid bila total bukan 100 atau ada yang negatif', () {
+      expect(const GradeWeights(tugas: 20, kuis: 20, uts: 30, uas: 40).isValid, isFalse);
+      expect(const GradeWeights(tugas: -10, kuis: 30, uts: 40, uas: 40).isValid, isFalse);
+      expect(const GradeWeights(tugas: 0, kuis: 0, uts: 40, uas: 60).isValid, isTrue);
+    });
+  });
+
   group('GradeCalculator', () {
-    test('nilai akhir memakai bobot 20/10/30/40', () {
+    test('nilai akhir memakai bobot bawaan 20/10/30/40', () {
       final f = GradeCalculator.finalScore(tugas: 80, kuis: 70, uts: 60, uas: 90);
       // 80*0.2 + 70*0.1 + 60*0.3 + 90*0.4 = 77
       expect(f, closeTo(77.0, 0.0001));
     });
 
-    test('nilai akhir null bila ada komponen yang belum diisi', () {
+    test('nilai akhir mengikuti bobot yang ditentukan dosen', () {
+      const w = GradeWeights(tugas: 10, kuis: 10, uts: 40, uas: 40);
+      final f = GradeCalculator.finalScore(tugas: 80, kuis: 70, uts: 60, uas: 90, weights: w);
+      // 8 + 7 + 24 + 36 = 75
+      expect(f, closeTo(75.0, 0.0001));
+    });
+
+    test('komponen berbobot 0 tidak wajib diisi', () {
+      const w = GradeWeights(tugas: 0, kuis: 0, uts: 40, uas: 60);
+      final f = GradeCalculator.finalScore(uts: 50, uas: 100, weights: w);
+      // 20 + 60 = 80
+      expect(f, closeTo(80.0, 0.0001));
+    });
+
+    test('nilai akhir null bila komponen berbobot belum diisi', () {
       expect(GradeCalculator.finalScore(tugas: 80, kuis: 70, uts: 60), isNull);
       expect(GradeCalculator.finalScore(), isNull);
     });
@@ -53,6 +80,8 @@ void main() {
       expect(sheet.completeCount, 1);
       expect(sheet.averageFinal, closeTo(100, 0.0001));
       expect(sheet.distribution['A'], 1);
+      expect(sheet.componentAverages['Tugas'], closeTo(95, 0.0001));
+      expect(sheet.componentAverages['Kuis'], closeTo(100, 0.0001));
     });
   });
 }

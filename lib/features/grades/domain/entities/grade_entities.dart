@@ -1,16 +1,55 @@
-/// Aturan penilaian: bobot komponen dan skala huruf (satu tempat, mudah diganti).
-class GradeCalculator {
-  static const double weightTugas = 0.20;
-  static const double weightKuis = 0.10;
-  static const double weightUts = 0.30;
-  static const double weightUas = 0.40;
+/// Bobot komponen nilai dalam persen. Ditentukan dosen per mata kuliah dan
+/// harus berjumlah 100. Komponen berbobot 0 tidak wajib diisi.
+class GradeWeights {
+  final double tugas;
+  final double kuis;
+  final double uts;
+  final double uas;
 
+  const GradeWeights({
+    required this.tugas,
+    required this.kuis,
+    required this.uts,
+    required this.uas,
+  });
+
+  /// Bobot bawaan bila dosen belum menentukannya.
+  static const GradeWeights defaults = GradeWeights(tugas: 20, kuis: 10, uts: 30, uas: 40);
+
+  double get total => tugas + kuis + uts + uas;
+
+  bool get isValid {
+    final each = [tugas, kuis, uts, uas];
+    return (total - 100).abs() < 0.001 && each.every((w) => w >= 0 && w <= 100);
+  }
+}
+
+/// Aturan penilaian: perhitungan nilai akhir dan skala huruf.
+class GradeCalculator {
   static const List<String> letters = ['A', 'B', 'C', 'D', 'E'];
 
-  /// Nilai akhir berbobot. Null bila ada komponen yang belum diisi.
-  static double? finalScore({double? tugas, double? kuis, double? uts, double? uas}) {
-    if (tugas == null || kuis == null || uts == null || uas == null) return null;
-    return tugas * weightTugas + kuis * weightKuis + uts * weightUts + uas * weightUas;
+  /// Nilai akhir berbobot. Null bila ada komponen berbobot > 0 yang belum diisi.
+  static double? finalScore({
+    double? tugas,
+    double? kuis,
+    double? uts,
+    double? uas,
+    GradeWeights weights = GradeWeights.defaults,
+  }) {
+    final parts = <(double?, double)>[
+      (tugas, weights.tugas),
+      (kuis, weights.kuis),
+      (uts, weights.uts),
+      (uas, weights.uas),
+    ];
+
+    var sum = 0.0;
+    for (final (score, weight) in parts) {
+      if (weight <= 0) continue; // komponen tidak dipakai
+      if (score == null) return null;
+      sum += score * weight / 100;
+    }
+    return sum;
   }
 
   /// A >= 80, B >= 70, C >= 60, D >= 50, selebihnya E.
@@ -42,6 +81,7 @@ class StudentGrade {
   final double? kuis;
   final double? uts;
   final double? uas;
+  final GradeWeights weights;
 
   const StudentGrade({
     required this.studentId,
@@ -51,12 +91,19 @@ class StudentGrade {
     this.kuis,
     this.uts,
     this.uas,
+    this.weights = GradeWeights.defaults,
   });
 
-  bool get isComplete => tugas != null && kuis != null && uts != null && uas != null;
+  /// Lengkap bila semua komponen yang berbobot sudah diisi.
+  bool get isComplete => finalScore != null;
 
-  double? get finalScore =>
-      GradeCalculator.finalScore(tugas: tugas, kuis: kuis, uts: uts, uas: uas);
+  double? get finalScore => GradeCalculator.finalScore(
+        tugas: tugas,
+        kuis: kuis,
+        uts: uts,
+        uas: uas,
+        weights: weights,
+      );
 
   String? get letter {
     final f = finalScore;
@@ -68,11 +115,13 @@ class StudentGrade {
 class CourseGradeSheet {
   final String courseId;
   final String courseName;
+  final GradeWeights weights;
   final List<StudentGrade> students;
 
   const CourseGradeSheet({
     required this.courseId,
     required this.courseName,
+    this.weights = GradeWeights.defaults,
     required this.students,
   });
 
@@ -87,6 +136,21 @@ class CourseGradeSheet {
   }
 
   Map<String, int> get distribution => GradeCalculator.distribution(_finals);
+
+  /// Rata-rata tiap komponen (hanya dari nilai yang sudah diisi).
+  Map<String, double?> get componentAverages {
+    double? avg(Iterable<double?> values) {
+      final list = values.whereType<double>().toList();
+      return list.isEmpty ? null : list.reduce((a, b) => a + b) / list.length;
+    }
+
+    return {
+      'Tugas': avg(students.map((s) => s.tugas)),
+      'Kuis': avg(students.map((s) => s.kuis)),
+      'UTS': avg(students.map((s) => s.uts)),
+      'UAS': avg(students.map((s) => s.uas)),
+    };
+  }
 }
 
 /// Nilai milik mahasiswa untuk satu mata kuliah, beserta ringkasan kelas.
@@ -99,9 +163,11 @@ class MyCourseGrade {
   final double? kuis;
   final double? uts;
   final double? uas;
+  final GradeWeights weights;
   final Map<String, int> classDistribution;
   final double? classAverage;
   final int classCompleteCount;
+  final Map<String, double?> classComponentAverages; // rata-rata kelas per komponen
 
   const MyCourseGrade({
     required this.courseId,
@@ -112,13 +178,20 @@ class MyCourseGrade {
     this.kuis,
     this.uts,
     this.uas,
+    this.weights = GradeWeights.defaults,
     required this.classDistribution,
     this.classAverage,
     required this.classCompleteCount,
+    this.classComponentAverages = const {},
   });
 
-  double? get finalScore =>
-      GradeCalculator.finalScore(tugas: tugas, kuis: kuis, uts: uts, uas: uas);
+  double? get finalScore => GradeCalculator.finalScore(
+        tugas: tugas,
+        kuis: kuis,
+        uts: uts,
+        uas: uas,
+        weights: weights,
+      );
 
   String? get letter {
     final f = finalScore;

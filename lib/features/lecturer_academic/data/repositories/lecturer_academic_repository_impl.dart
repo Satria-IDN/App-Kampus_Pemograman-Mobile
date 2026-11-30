@@ -75,8 +75,13 @@ class LecturerAcademicRepositoryImpl implements LecturerAcademicRepository {
         if (tb == null) return 1;
         return ta.compareTo(tb);
       });
-      for (var i = 0; i < list.length; i++) {
-        meetingNumber[list[i]['id'].toString()] = i + 1;
+      // Nomor pertemuan hanya untuk sesi reguler yang terlaksana (ada kehadiran / masih aktif)
+      var n = 0;
+      for (final s in list) {
+        final isRegular = _normalizeType(s['session_type']?.toString()) == 'reguler';
+        final logs = s['attendance_logs'];
+        final held = s['is_active'] == true || (logs is List && logs.isNotEmpty);
+        meetingNumber[s['id'].toString()] = (isRegular && held) ? ++n : 0;
       }
     }
 
@@ -132,6 +137,7 @@ class LecturerAcademicRepositoryImpl implements LecturerAcademicRepository {
         roomName: s['room_name']?.toString(),
         sessionType: _normalizeType(s['session_type']?.toString()),
         eventTitle: _cleanTitle(s['event_title']),
+        topic: _cleanTitle(s['topic']),
         startedAt: _sessionTime(s),
         isActive: isActive,
         meetingNumber: meetingNumber[id] ?? 0,
@@ -183,6 +189,10 @@ class LecturerAcademicRepositoryImpl implements LecturerAcademicRepository {
 
   static String _dayKey(String courseId, DateTime d) =>
       '$courseId|${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  @override
+  Future<void> updateSessionTopic(String sessionId, String? topic) =>
+      _remote.updateTopic(sessionId, topic);
 
   static DateTime? _sessionTime(Map<String, dynamic> s) {
     final raw = s['started_at'] ?? s['created_at'];

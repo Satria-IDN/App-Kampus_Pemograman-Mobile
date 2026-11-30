@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/services/offline_cache_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../data/models/user_model.dart';
 import 'role_router.dart';
@@ -86,6 +87,9 @@ class _LoginScreenState extends State<LoginScreen> {
         );
         return;
       }
+
+      await OfflineCacheService.saveProfile(user); // cache luring (FR-14)
+      if (!mounted) return;
 
       Navigator.pushReplacement(
         context,

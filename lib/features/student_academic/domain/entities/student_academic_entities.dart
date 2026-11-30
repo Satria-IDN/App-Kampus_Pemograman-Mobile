@@ -1,5 +1,23 @@
 import '../../../dispensations/domain/entities/dispensation_entity.dart';
 
+/// Status kehadiran seorang mahasiswa pada satu pertemuan.
+/// status: Hadir | Izin | Sakit | Alpa. number = 0 untuk event (bukan pertemuan reguler).
+class MeetingStatus {
+  final int number;
+  final DateTime? time;
+  final String status;
+  final bool isEvent;
+  final String title;
+
+  const MeetingStatus({
+    required this.number,
+    this.time,
+    required this.status,
+    this.isEvent = false,
+    this.title = '',
+  });
+}
+
 /// Ringkasan kehadiran satu mata kuliah untuk seorang mahasiswa (FR-08).
 class CourseAttendanceSummary {
   /// PRD: batas toleransi maksimal 3 kali alpa.
@@ -13,6 +31,7 @@ class CourseAttendanceSummary {
   final int attended;
   final int excused; // izin + sakit
   final int alpa;
+  final List<MeetingStatus> timeline; // kehadiran per pertemuan, urut waktu
 
   const CourseAttendanceSummary({
     required this.courseId,
@@ -23,6 +42,7 @@ class CourseAttendanceSummary {
     required this.attended,
     required this.excused,
     required this.alpa,
+    this.timeline = const [],
   });
 
   bool get hasMeetings => totalMeetings > 0;
@@ -64,6 +84,29 @@ class ScheduleItem {
     required this.endTime,
     this.activeSessionId,
   });
+
+  /// Untuk cache luring. activeSessionId sengaja tidak disimpan (hanya berlaku saat online).
+  Map<String, dynamic> toJson() => {
+        'courseId': courseId,
+        'courseCode': courseCode,
+        'courseName': courseName,
+        'lecturerName': lecturerName,
+        'roomName': roomName,
+        'dayOfWeek': dayOfWeek,
+        'startTime': startTime,
+        'endTime': endTime,
+      };
+
+  factory ScheduleItem.fromJson(Map<String, dynamic> json) => ScheduleItem(
+        courseId: json['courseId'] as String,
+        courseCode: json['courseCode'] as String,
+        courseName: json['courseName'] as String,
+        lecturerName: json['lecturerName'] as String?,
+        roomName: json['roomName'] as String?,
+        dayOfWeek: (json['dayOfWeek'] as num).toInt(),
+        startTime: json['startTime'] as String,
+        endTime: json['endTime'] as String,
+      );
 
   int get startMinutes => _toMinutes(startTime);
   int get endMinutes => _toMinutes(endTime);

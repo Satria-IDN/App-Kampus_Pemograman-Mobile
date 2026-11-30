@@ -38,7 +38,7 @@ class CourseRemoteDataSource {
         .select(
           'id, course_code, course_name, sks, '
           'profiles!courses_lecturer_id_fkey(name), '
-          'rooms(room_name), '
+          'rooms(id, room_name), '
           'course_schedules(day_of_week, start_time, end_time), '
           'enrollments(student_id)',
         )
@@ -60,6 +60,7 @@ class CourseRemoteDataSource {
     required String name,
     required int sks,
     required String lecturerId,
+    String? roomId,
     required List<Map<String, dynamic>> schedules,
   }) async {
     try {
@@ -70,6 +71,7 @@ class CourseRemoteDataSource {
             'course_name': name,
             'sks': sks,
             'lecturer_id': lecturerId,
+            'room_id': ?roomId,
           })
           .select('id')
           .single();

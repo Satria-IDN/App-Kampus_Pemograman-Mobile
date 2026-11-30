@@ -56,6 +56,23 @@ class ClassSessionService {
     }).eq('id', sessionId);
   }
 
+  /// Rahasia token QR per sesi (hanya dosen yang memakainya untuk membuat QR).
+  /// Mengembalikan null bila kolom belum ada (SQL validasi_server.sql belum dijalankan),
+  /// sehingga QR memakai token lama.
+  static Future<String?> getQrSecret(String sessionId) async {
+    try {
+      final row = await _supabase
+          .from('class_sessions')
+          .select('qr_secret')
+          .eq('id', sessionId)
+          .maybeSingle();
+      final secret = row?['qr_secret']?.toString();
+      return (secret == null || secret.isEmpty) ? null : secret;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Mengambil titik koordinat target dan radius sesi aktif (Mahasiswa)
   static Future<Map<String, dynamic>> getSessionLocation(String sessionId) async {
     return await _supabase

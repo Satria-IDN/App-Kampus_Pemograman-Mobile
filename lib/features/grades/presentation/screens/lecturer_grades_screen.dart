@@ -4,7 +4,8 @@ import '../../data/repositories/grade_repository_impl.dart';
 import '../../domain/entities/grade_entities.dart';
 import '../../domain/usecases/grade_usecases.dart';
 
-/// Layar dosen untuk mengisi nilai seluruh peserta sebuah mata kuliah.
+/// Layar dosen: menentukan bobot nilai (persen) dan mengisi nilai seluruh
+/// peserta sebuah mata kuliah.
 class LecturerGradesScreen extends StatefulWidget {
   final String courseId;
   final String courseCode;
@@ -22,12 +23,16 @@ class LecturerGradesScreen extends StatefulWidget {
 }
 
 class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
+  static const List<String> _componentLabels = ['Tugas', 'Kuis', 'UTS', 'UAS'];
+
   final GradeRepositoryImpl _repo = GradeRepositoryImpl();
   late final GetCourseGradeSheet _getSheet = GetCourseGradeSheet(_repo);
   late final SaveGrades _saveGrades = SaveGrades(_repo);
+  late final SaveGradeWeights _saveWeights = SaveGradeWeights(_repo);
 
   CourseGradeSheet? _sheet;
   final Map<String, List<TextEditingController>> _ctrls = {};
+  final List<TextEditingController> _weightCtrls = [];
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -51,6 +56,10 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
       }
     }
     _ctrls.clear();
+    for (final c in _weightCtrls) {
+      c.dispose();
+    }
+    _weightCtrls.clear();
   }
 
   String _format(double? v) {
@@ -65,6 +74,14 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
     return double.tryParse(t);
   }
 
+  /// Bobot sesuai isian saat ini (isian kosong atau tidak valid dihitung 0).
+  GradeWeights get _weightsNow => GradeWeights(
+        tugas: _parse(_weightCtrls[0].text) ?? 0,
+        kuis: _parse(_weightCtrls[1].text) ?? 0,
+        uts: _parse(_weightCtrls[2].text) ?? 0,
+        uas: _parse(_weightCtrls[3].text) ?? 0,
+      );
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -74,6 +91,11 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
       final sheet = await _getSheet(widget.courseId, widget.courseName);
       if (!mounted) return;
       _disposeControllers();
+
+      final w = sheet.weights;
+      for (final v in [w.tugas, w.kuis, w.uts, w.uas]) {
+        _weightCtrls.add(TextEditingController(text: _format(v)));
+      }
       for (final s in sheet.students) {
         _ctrls[s.studentId] = [
           TextEditingController(text: _format(s.tugas)),
@@ -105,6 +127,7 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
       kuis: _parse(c[1].text),
       uts: _parse(c[2].text),
       uas: _parse(c[3].text),
+      weights: _weightsNow,
     );
   }
 
@@ -113,15 +136,30 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
     if (sheet == null) return;
     final messenger = ScaffoldMessenger.of(context);
 
-    // Teks yang diisi tetapi bukan angka ditolak sebelum dikirim
+    void fail(String message) {
+      messenger.showSnackBar(SnackBar(backgroundColor: AppColors.badgeRed, content: Text(message)));
+    }
+
+    // Bobot: harus angka dan berjumlah 100
+    for (final c in _weightCtrls) {
+      final t = c.text.trim();
+      if (t.isNotEmpty && _parse(t) == null) {
+        fail('Bobot harus berupa angka.');
+        return;
+      }
+    }
+    final weights = _weightsNow;
+    if (!weights.isValid) {
+      fail('Total bobot harus 100% (sekarang ${_format(weights.total)}%).');
+      return;
+    }
+
+    // Nilai yang diisi tetapi bukan angka ditolak sebelum dikirim
     for (final s in sheet.students) {
       for (final c in _ctrls[s.studentId]!) {
         final t = c.text.trim();
         if (t.isNotEmpty && _parse(t) == null) {
-          messenger.showSnackBar(SnackBar(
-            backgroundColor: AppColors.badgeRed,
-            content: Text('Nilai ${s.name} bukan angka yang valid.'),
-          ));
+          fail('Nilai ${s.name} bukan angka yang valid.');
           return;
         }
       }
@@ -129,15 +167,16 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
 
     setState(() => _saving = true);
     try {
+      await _saveWeights(widget.courseId, weights);
       await _saveGrades(widget.courseId, sheet.students.map(_current).toList());
       if (!mounted) return;
       messenger.showSnackBar(const SnackBar(
         backgroundColor: AppColors.badgeGreen,
-        content: Text('Nilai tersimpan.'),
+        content: Text('Bobot dan nilai tersimpan.'),
       ));
     } catch (e) {
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(backgroundColor: AppColors.badgeRed, content: Text('$e')));
+      fail('$e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -194,7 +233,7 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
                           )
                         : const Icon(Icons.save_rounded, color: Colors.white, size: 18),
                     label: const Text(
-                      'Simpan Nilai',
+                      'Simpan Bobot & Nilai',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
                     ),
                   ),
@@ -215,7 +254,7 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Gagal memuat nilai.\n$_error\n\nPastikan SQL nilai (supabase/nilai.sql) sudah dijalankan.',
+                'Gagal memuat nilai.\n$_error\n\nPastikan SQL nilai.sql dan bobot_nilai.sql sudah dijalankan.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 12, color: AppColors.badgeRed),
               ),
@@ -244,7 +283,6 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
     // Ringkasan dihitung dari isian saat ini, sehingga ikut berubah saat mengetik
     final current = sheet.students.map(_current).toList();
     final finals = current.map((s) => s.finalScore).whereType<double>().toList();
-    final complete = finals.length;
     final average = finals.isEmpty ? null : finals.reduce((a, b) => a + b) / finals.length;
 
     return ListView(
@@ -254,14 +292,8 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
           widget.courseName,
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
         ),
-        const SizedBox(height: 4),
-        Text(
-          'Bobot: Tugas ${(GradeCalculator.weightTugas * 100).round()}% • '
-          'Kuis ${(GradeCalculator.weightKuis * 100).round()}% • '
-          'UTS ${(GradeCalculator.weightUts * 100).round()}% • '
-          'UAS ${(GradeCalculator.weightUas * 100).round()}%',
-          style: const TextStyle(fontSize: 11, color: AppColors.textGrey),
-        ),
+        const SizedBox(height: 10),
+        _buildWeightsCard(),
         const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.all(14),
@@ -270,7 +302,7 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _summaryItem('${sheet.students.length}', 'Peserta'),
-              _summaryItem('$complete', 'Nilai lengkap'),
+              _summaryItem('${finals.length}', 'Nilai lengkap'),
               _summaryItem(average == null ? '-' : average.toStringAsFixed(1), 'Rata-rata akhir'),
             ],
           ),
@@ -278,6 +310,47 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
         const SizedBox(height: 12),
         ...sheet.students.expand((s) => [_buildStudentCard(s), const SizedBox(height: 10)]),
       ],
+    );
+  }
+
+  Widget _buildWeightsCard() {
+    final weights = _weightsNow;
+    final ok = weights.isValid;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: ok ? const Color(0xFFE2E8F0) : AppColors.badgeRed),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Bobot penilaian (%)',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textDark),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Ditentukan dosen untuk mata kuliah ini. Total harus 100. Bobot 0 berarti komponen tidak dipakai.',
+            style: TextStyle(fontSize: 11, color: AppColors.textGrey),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: List.generate(4, (i) => _numberField('${_componentLabels[i]} %', _weightCtrls[i])),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            ok ? 'Total: ${_format(weights.total)}%' : 'Total: ${_format(weights.total)}% (harus 100%)',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: ok ? AppColors.badgeGreen : AppColors.badgeRed,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -297,6 +370,8 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
     final letter = cur.letter;
     final color = _letterColor(letter);
     final ctrls = _ctrls[base.studentId]!;
+    final w = cur.weights;
+    final weightList = [w.tugas, w.kuis, w.uts, w.uas];
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -339,12 +414,10 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
           ),
           const SizedBox(height: 10),
           Row(
-            children: [
-              _field('Tugas', ctrls[0]),
-              _field('Kuis', ctrls[1]),
-              _field('UTS', ctrls[2]),
-              _field('UAS', ctrls[3]),
-            ],
+            children: List.generate(
+              4,
+              (i) => _numberField(_componentLabels[i], ctrls[i], enabled: weightList[i] > 0),
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -360,12 +433,13 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
     );
   }
 
-  Widget _field(String label, TextEditingController controller) {
+  Widget _numberField(String label, TextEditingController controller, {bool enabled = true}) {
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.only(right: 6),
         child: TextField(
           controller: controller,
+          enabled: enabled,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           onChanged: (_) => setState(() {}),
           style: const TextStyle(fontSize: 13),
@@ -373,7 +447,7 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
             labelText: label,
             isDense: true,
             filled: true,
-            fillColor: const Color(0xFFF8FAFC),
+            fillColor: enabled ? const Color(0xFFF8FAFC) : const Color(0xFFF1F5F9),
             contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),

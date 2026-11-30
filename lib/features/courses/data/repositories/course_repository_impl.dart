@@ -49,6 +49,7 @@ class CourseRepositoryImpl implements CourseRepository {
         name: r['course_name'] as String,
         sks: (r['sks'] as num?)?.toInt() ?? 0,
         lecturerName: lecturer is Map<String, dynamic> ? lecturer['name']?.toString() : null,
+        roomId: room is Map<String, dynamic> ? room['id']?.toString() : null,
         roomName: room is Map<String, dynamic> ? room['room_name']?.toString() : null,
         schedules: schedules,
         studentCount: r['enrollments'] is List ? (r['enrollments'] as List).length : 0,
@@ -74,6 +75,7 @@ class CourseRepositoryImpl implements CourseRepository {
         name: input.name.trim(),
         sks: input.sks,
         lecturerId: input.lecturerId,
+        roomId: input.roomId,
         schedules: input.schedules
             .map<Map<String, dynamic>>((s) => {
                   'day_of_week': s.dayOfWeek,

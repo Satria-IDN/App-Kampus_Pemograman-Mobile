@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../core/services/offline_cache_service.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../data/models/user_model.dart';
@@ -49,9 +50,15 @@ class _AuthGateState extends State<AuthGate> {
         await SessionService.clearSession();
         return null;
       }
-      return UserModel.fromJson(row);
+      final profile = UserModel.fromJson(row);
+      await OfflineCacheService.saveProfile(profile); // untuk mode luring (FR-14)
+      return profile;
     } catch (_) {
-      // Offline / gangguan jaringan: pakai data sesi lokal.
+      // Offline / gangguan jaringan: pakai profil lengkap dari cache luring.
+      final cached = await OfflineCacheService.loadProfile(userId);
+      if (cached != null) return cached;
+
+      // Cache belum ada: pakai data sesi lokal seadanya.
       final role = session['role'];
       final name = session['name'];
       if (role == null || name == null) return null;

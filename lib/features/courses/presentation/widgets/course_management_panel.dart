@@ -1,5 +1,9 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../rooms/data/repositories/room_repository_impl.dart';
+import '../../../rooms/domain/entities/room_entity.dart';
+import '../../../rooms/domain/usecases/room_usecases.dart';
 import '../../data/repositories/course_repository_impl.dart';
 import '../../domain/entities/course_admin_entities.dart';
 import '../../domain/usecases/course_usecases.dart';
@@ -7,6 +11,222 @@ import '../../domain/usecases/course_usecases.dart';
 const List<String> _dayNames = [
   'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu',
 ];
+
+/// Pemilih jam 24 jam berbasis roda gulir (scroll wheel) tanpa jam analog,
+/// dilengkapi tombol opsional untuk ketik angka langsung.
+Future<TimeOfDay?> _pickTime24(BuildContext context, TimeOfDay initial) {
+  return showDialog<TimeOfDay>(
+    context: context,
+    builder: (_) => _TimeWheelDialog(initial: initial),
+  );
+}
+
+class _TimeWheelDialog extends StatefulWidget {
+  final TimeOfDay initial;
+  const _TimeWheelDialog({required this.initial});
+
+  @override
+  State<_TimeWheelDialog> createState() => _TimeWheelDialogState();
+}
+
+class _TimeWheelDialogState extends State<_TimeWheelDialog> {
+  late int _hour = widget.initial.hour;
+  late int _minute = widget.initial.minute;
+  late final FixedExtentScrollController _hourCtrl =
+      FixedExtentScrollController(initialItem: widget.initial.hour);
+  late final FixedExtentScrollController _minuteCtrl =
+      FixedExtentScrollController(initialItem: widget.initial.minute);
+
+  @override
+  void dispose() {
+    _hourCtrl.dispose();
+    _minuteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _switchToKeyboardInput() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: _hour, minute: _minute),
+      initialEntryMode: TimePickerEntryMode.inputOnly,
+      helpText: 'Masukkan jam (24 jam)',
+      hourLabelText: 'Jam',
+      minuteLabelText: 'Menit',
+      cancelText: 'Batal',
+      confirmText: 'Pilih',
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (picked != null && mounted) {
+      Navigator.pop(context, picked);
+    }
+  }
+
+  String _two(int n) => n.toString().padLeft(2, '0');
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      titlePadding: const EdgeInsets.fromLTRB(20, 16, 12, 0),
+      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      title: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          const Text(
+            'Pilih Jam (24 Jam)',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
+          ),
+          IconButton(
+            tooltip: 'Ketik manual',
+            icon: const Icon(Icons.keyboard_outlined, color: AppColors.primary, size: 20),
+            onPressed: _switchToKeyboardInput,
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 260,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEDE9FE),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '${_two(_hour)} : ${_two(_minute)}',
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primary,
+                  letterSpacing: 1.5,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Row(
+              children: [
+                Expanded(
+                  child: Center(
+                    child: Text('Jam', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textGrey)),
+                  ),
+                ),
+                SizedBox(width: 16),
+                Expanded(
+                  child: Center(
+                    child: Text('Menit', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textGrey)),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 160,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CupertinoPicker(
+                      scrollController: _hourCtrl,
+                      itemExtent: 38,
+                      looping: true,
+                      onSelectedItemChanged: (v) => setState(() => _hour = v),
+                      children: List.generate(
+                        24,
+                        (i) => Center(
+                          child: Text(
+                            _two(i),
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.textDark),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    ':',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                  ),
+                  Expanded(
+                    child: CupertinoPicker(
+                      scrollController: _minuteCtrl,
+                      itemExtent: 38,
+                      looping: true,
+                      onSelectedItemChanged: (v) => setState(() => _minute = v),
+                      children: List.generate(
+                        60,
+                        (i) => Center(
+                          child: Text(
+                            _two(i),
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.textDark),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal', style: TextStyle(color: AppColors.textGrey)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            elevation: 0,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          onPressed: () => Navigator.pop(context, TimeOfDay(hour: _hour, minute: _minute)),
+          child: const Text('Pilih', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dropdown ruangan yang dipakai di form matkul dan form jadwal.
+class _RoomDropdown extends StatelessWidget {
+  final List<RoomEntity> rooms;
+  final String? value;
+  final ValueChanged<String?> onChanged;
+  final InputDecoration decoration;
+
+  const _RoomDropdown({
+    required this.rooms,
+    required this.value,
+    required this.onChanged,
+    required this.decoration,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasValue = value != null && rooms.any((r) => r.id == value);
+    return DropdownButtonFormField<String>(
+      initialValue: hasValue ? value : null,
+      isExpanded: true,
+      decoration: decoration,
+      hint: const Text('Belum diatur', style: TextStyle(fontSize: 13)),
+      items: rooms
+          .where((r) => r.id != null)
+          .map((r) => DropdownMenuItem<String>(
+                value: r.id,
+                child: Text(
+                  '${r.name}${r.isActive ? '' : ' (nonaktif)'} • radius ${r.radiusMeter} m',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ))
+          .toList(),
+      onChanged: onChanged,
+    );
+  }
+}
 
 /// Panel admin: daftar mata kuliah dari database, tambah matkul beserta
 /// jadwal mingguan, dan hapus matkul.
@@ -28,6 +248,17 @@ class CourseManagementPanelState extends State<CourseManagementPanel> {
   late final GetStudents _getStudents = GetStudents(_repo);
   late final GetEnrolledStudentIds _getEnrolled = GetEnrolledStudentIds(_repo);
   late final SaveEnrollments _saveEnrollments = SaveEnrollments(_repo);
+  late final AssignRoomToCourse _assignRoom = AssignRoomToCourse(_repo);
+  late final GetRooms _getRooms = GetRooms(RoomRepositoryImpl());
+
+  /// Daftar ruangan untuk dropdown. Bila gagal dimuat, form tetap bisa dipakai tanpa ruangan.
+  Future<List<RoomEntity>> _loadRooms() async {
+    try {
+      return await _getRooms();
+    } catch (_) {
+      return const [];
+    }
+  }
 
   List<AdminCourseEntity> _courses = [];
   bool _isLoading = true;
@@ -86,6 +317,9 @@ class CourseManagementPanelState extends State<CourseManagementPanel> {
       return;
     }
 
+    final rooms = await _loadRooms();
+    if (!mounted) return;
+
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -95,6 +329,7 @@ class CourseManagementPanelState extends State<CourseManagementPanel> {
       ),
       builder: (_) => _CourseEditorSheet(
         lecturers: lecturers,
+        rooms: rooms,
         onSave: _createCourse.call,
       ),
     );
@@ -106,8 +341,12 @@ class CourseManagementPanelState extends State<CourseManagementPanel> {
     }
   }
 
-  // Atur jadwal mingguan: menentukan hari dan jam sesi boleh dibuka dosen
+  // Atur jadwal mingguan: menentukan hari dan jam sesi boleh dibuka dosen,
+  // sekaligus ruangan kuliahnya (satu kali isi).
   Future<void> _openScheduleEditor(AdminCourseEntity course) async {
+    final rooms = await _loadRooms();
+    if (!mounted) return;
+
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -117,7 +356,13 @@ class CourseManagementPanelState extends State<CourseManagementPanel> {
       ),
       builder: (_) => _ScheduleSheet(
         course: course,
-        onSave: (slots) => _setSchedules(course.id, slots),
+        rooms: rooms,
+        onSave: (slots, roomId) async {
+          await _setSchedules(course.id, slots);
+          if (roomId != course.roomId) {
+            await _assignRoom(course.id, roomId);
+          }
+        },
       ),
     );
 
@@ -374,9 +619,10 @@ class _ScheduleDraft {
 
 class _CourseEditorSheet extends StatefulWidget {
   final List<LecturerOption> lecturers;
+  final List<RoomEntity> rooms;
   final Future<void> Function(NewCourseInput input) onSave;
 
-  const _CourseEditorSheet({required this.lecturers, required this.onSave});
+  const _CourseEditorSheet({required this.lecturers, required this.rooms, required this.onSave});
 
   @override
   State<_CourseEditorSheet> createState() => _CourseEditorSheetState();
@@ -388,6 +634,7 @@ class _CourseEditorSheetState extends State<_CourseEditorSheet> {
   late final TextEditingController _sksCtrl;
 
   String? _lecturerId;
+  String? _roomId;
   final List<_ScheduleDraft> _schedules = [];
   bool _saving = false;
   String? _error;
@@ -425,10 +672,7 @@ class _CourseEditorSheetState extends State<_CourseEditorSheet> {
   }
 
   Future<void> _pickTime(_ScheduleDraft draft, {required bool isStart}) async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: isStart ? draft.start : draft.end,
-    );
+    final picked = await _pickTime24(context, isStart ? draft.start : draft.end);
     if (picked == null) return;
     setState(() {
       if (isStart) {
@@ -458,6 +702,7 @@ class _CourseEditorSheetState extends State<_CourseEditorSheet> {
           name: _nameCtrl.text,
           sks: sks,
           lecturerId: _lecturerId ?? '',
+          roomId: _roomId,
           schedules: _schedules.map((d) => d.toEntity()).toList(),
         ),
       );
@@ -543,6 +788,13 @@ class _CourseEditorSheetState extends State<_CourseEditorSheet> {
                       ))
                   .toList(),
               onChanged: (v) => setState(() => _lecturerId = v),
+            ),
+            const SizedBox(height: 10),
+            _RoomDropdown(
+              rooms: widget.rooms,
+              value: _roomId,
+              decoration: _decoration('Ruangan kuliah'),
+              onChanged: (v) => setState(() => _roomId = v),
             ),
             const SizedBox(height: 16),
             Row(
@@ -823,10 +1075,7 @@ class _ScheduleRowEditor extends StatelessWidget {
   });
 
   Future<void> _pick(BuildContext context, {required bool isStart}) async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: isStart ? draft.start : draft.end,
-    );
+    final picked = await _pickTime24(context, isStart ? draft.start : draft.end);
     if (picked == null) return;
     if (isStart) {
       draft.start = picked;
@@ -895,9 +1144,10 @@ class _ScheduleRowEditor extends StatelessWidget {
 
 class _ScheduleSheet extends StatefulWidget {
   final AdminCourseEntity course;
-  final Future<void> Function(List<CourseScheduleEntity> slots) onSave;
+  final List<RoomEntity> rooms;
+  final Future<void> Function(List<CourseScheduleEntity> slots, String? roomId) onSave;
 
-  const _ScheduleSheet({required this.course, required this.onSave});
+  const _ScheduleSheet({required this.course, required this.rooms, required this.onSave});
 
   @override
   State<_ScheduleSheet> createState() => _ScheduleSheetState();
@@ -911,6 +1161,7 @@ class _ScheduleSheetState extends State<_ScheduleSheet> {
             end: _parseTimeOfDay(s.endTime),
           ))
       .toList();
+  late String? _roomId = widget.course.roomId;
   bool _saving = false;
   String? _error;
 
@@ -930,7 +1181,7 @@ class _ScheduleSheetState extends State<_ScheduleSheet> {
       _error = null;
     });
     try {
-      await widget.onSave(_drafts.map((d) => d.toEntity()).toList());
+      await widget.onSave(_drafts.map((d) => d.toEntity()).toList(), _roomId);
       if (!mounted) return;
       Navigator.pop(context, true);
     } catch (e) {
@@ -970,7 +1221,25 @@ class _ScheduleSheetState extends State<_ScheduleSheet> {
               'Dosen hanya bisa membuka sesi pada hari dan jam ini (mulai 15 menit sebelum jam mulai).',
               style: TextStyle(fontSize: 11, color: AppColors.textGrey),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
+            if (widget.rooms.isNotEmpty) ...[
+              _RoomDropdown(
+                rooms: widget.rooms,
+                value: _roomId,
+                decoration: InputDecoration(
+                  labelText: 'Ruangan kuliah',
+                  isDense: true,
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                ),
+                onChanged: (v) => setState(() => _roomId = v),
+              ),
+              const SizedBox(height: 4),
+            ],
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(

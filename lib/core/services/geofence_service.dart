@@ -7,12 +7,18 @@ class GeofenceResult {
   final bool isMocked;
   final String? errorMessage;
 
+  /// Koordinat mentah perangkat; dikirim ke server yang menghitung ulang jaraknya (FR-15).
+  final double? latitude;
+  final double? longitude;
+
   GeofenceResult({
     required this.isWithinRange,
     required this.distanceInMeters,
     required this.accuracy,
     required this.isMocked,
     this.errorMessage,
+    this.latitude,
+    this.longitude,
   });
 }
 
@@ -130,6 +136,8 @@ class GeofenceService {
       distanceInMeters: distance,
       accuracy: position.accuracy,
       isMocked: false,
+      latitude: position.latitude,
+      longitude: position.longitude,
       errorMessage: isInside
           ? null
           : 'Di luar radius kelas. Jarak Anda: ${distance.toStringAsFixed(1)}m (Batas: ${radiusInMeters.toInt()}m)',

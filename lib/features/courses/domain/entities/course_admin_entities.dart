@@ -27,6 +27,7 @@ class AdminCourseEntity {
   final String name;
   final int sks;
   final String? lecturerName;
+  final String? roomId;
   final String? roomName;
   final List<CourseScheduleEntity> schedules;
   final int studentCount; // jumlah mahasiswa terdaftar (KRS)
@@ -37,6 +38,7 @@ class AdminCourseEntity {
     required this.name,
     required this.sks,
     this.lecturerName,
+    this.roomId,
     this.roomName,
     this.schedules = const [],
     this.studentCount = 0,
@@ -61,6 +63,7 @@ class NewCourseInput {
   final String name;
   final int sks;
   final String lecturerId;
+  final String? roomId; // opsional: ruangan langsung ditetapkan saat matkul dibuat
   final List<CourseScheduleEntity> schedules;
 
   const NewCourseInput({
@@ -68,6 +71,7 @@ class NewCourseInput {
     required this.name,
     required this.sks,
     required this.lecturerId,
+    this.roomId,
     this.schedules = const [],
   });
 }

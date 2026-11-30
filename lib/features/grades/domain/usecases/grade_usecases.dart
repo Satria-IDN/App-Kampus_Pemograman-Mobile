@@ -32,3 +32,20 @@ class GetMyGrades {
 
   Future<List<MyCourseGrade>> call(String studentId) => _repo.getMyGrades(studentId);
 }
+
+/// Aturan bisnis: bobot berjumlah tepat 100 dan tiap bobot 0 sampai 100.
+class SaveGradeWeights {
+  final GradeRepository _repo;
+  const SaveGradeWeights(this._repo);
+
+  Future<void> call(String courseId, GradeWeights weights) {
+    final each = [weights.tugas, weights.kuis, weights.uts, weights.uas];
+    if (each.any((w) => w < 0 || w > 100)) {
+      throw 'Setiap bobot harus antara 0 dan 100.';
+    }
+    if ((weights.total - 100).abs() >= 0.001) {
+      throw 'Total bobot harus 100% (sekarang ${weights.total.toStringAsFixed(1)}%).';
+    }
+    return _repo.saveWeights(courseId, weights);
+  }
+}
