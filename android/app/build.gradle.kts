@@ -29,6 +29,11 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            // Nonaktifkan R8 minify/shrink untuk lapisan plugin Android agar metode JNI/refleksi
+            // (shared_preferences_android, ML Kit mobile_scanner, flutter_local_notifications)
+            // tidak terhapus di AGP 9 (kode Dart tetap AOT release penuh).
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }

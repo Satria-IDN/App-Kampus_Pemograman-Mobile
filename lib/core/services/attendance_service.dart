@@ -43,15 +43,15 @@ class AttendanceService {
   }
 
   /// Presensi dengan validasi penuh di server (PRD FR-15): server memeriksa token
-  /// HMAC per sesi, masa berlaku blok waktu, dan menghitung sendiri jarak Haversine
-  /// dari koordinat mentah perangkat terhadap titik ruangan sesi.
+  /// HMAC per sesi, masa berlaku blok waktu, dan (bila sesi wajib geofence)
+  /// menghitung sendiri jarak Haversine dari koordinat mentah perangkat.
   static Future<Map<String, dynamic>> submitSecureAttendance({
     required String sessionId,
     required String? studentId,
     required int timeBlock,
     required String token,
-    required double latitude,
-    required double longitude,
+    double? latitude,
+    double? longitude,
     required bool isMocked,
   }) async {
     if (studentId == null) {

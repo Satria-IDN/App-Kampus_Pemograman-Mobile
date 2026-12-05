@@ -66,14 +66,16 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
 
   /// Status buka-sesi sebuah matkul:
   /// - Reguler: hanya pada hari dan jam kuliah sesuai jadwal, atau jika sesi aktif.
-  /// - Workshop / Tamu: boleh dibuka kapan saja selama ruangan tersedia dan tidak
-  ///   ada sesi aktif lain di mata kuliah yang sama.
+  /// - Workshop / Tamu: boleh dibuka kapan saja; jika [requireGeofence] aktif,
+  ///   wajib ruangan sudah diatur admin; jika Bebas Jarak, bisa dibuka di mana saja.
   ({bool canOpen, String reason}) _courseOpenStatus(
     LecturerOverview o,
     CourseEntity c, {
     required String category,
+    bool requireGeofence = true,
   }) {
-    if (c.room == null) {
+    final needRoom = category == 'Reguler' || requireGeofence;
+    if (needRoom && c.room == null) {
       return (canOpen: false, reason: 'Ruangan belum diatur admin');
     }
 
@@ -92,7 +94,10 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
     // Event (workshop / kuliah tamu) boleh dibuka kapan saja oleh dosen pengampu
     if (category != 'Reguler') {
       final label = category == 'Tamu' ? 'Kuliah Tamu' : category;
-      return (canOpen: true, reason: '$label: bisa dibuka kapan saja di dalam radius ruangan');
+      if (!requireGeofence) {
+        return (canOpen: true, reason: '$label • Bebas jarak (luar kampus / online)');
+      }
+      return (canOpen: true, reason: '$label • Wajib di dalam radius ruangan (Dual-Guard)');
     }
 
     final slots = o.schedules.where((s) => s.course.id == c.id).toList();
@@ -117,7 +122,7 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
   }
 
   // Sheet terpadu 1 pintu untuk memilih kategori (Reguler / Workshop / Kuliah Tamu),
-  // judul event (jika non-reguler), dan mata kuliah induk.
+  // judul event & mode lokasi (jika non-reguler), dan mata kuliah induk.
   Future<void> _openCoursePicker({String initialCategory = 'Reguler'}) async {
     final o = _overview;
     if (o == null) {
@@ -129,7 +134,8 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
       return;
     }
 
-    final picked = await showModalBottomSheet<({CourseEntity course, String category, String? eventTitle})>(
+    final picked = await showModalBottomSheet<
+        ({CourseEntity course, String category, String? eventTitle, bool requireGeofence})>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
@@ -137,7 +143,12 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
       builder: (_) => _OpenSessionSheet(
         overview: o,
         initialCategory: initialCategory,
-        statusResolver: (course, category) => _courseOpenStatus(o, course, category: category),
+        statusResolver: (course, category, requireGeofence) => _courseOpenStatus(
+          o,
+          course,
+          category: category,
+          requireGeofence: requireGeofence,
+        ),
       ),
     );
 
@@ -146,6 +157,7 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
       picked.course,
       sessionType: picked.category,
       eventTitle: picked.eventTitle,
+      requireGeofence: picked.requireGeofence,
     );
   }
 
@@ -154,11 +166,13 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
     CourseEntity course, {
     String sessionType = 'Reguler',
     String? eventTitle,
+    bool requireGeofence = true,
   }) async {
     final alreadyActive = _overview?.activeSessions.any((s) => s.courseId == course.id) ?? false;
+    final effectiveGeo = sessionType == 'Reguler' ? true : requireGeofence;
     final room = course.room;
 
-    if (!alreadyActive && room == null) {
+    if (!alreadyActive && effectiveGeo && room == null) {
       _showMessage(
         'Mata kuliah ${course.code} belum memiliki ruangan. Minta admin menetapkan titik GPS ruangannya.',
       );
@@ -172,8 +186,8 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
     );
 
     try {
-      // Validasi GPS dosen saat membuka sesi baru: dosen wajib berada di dalam radius ruangan
-      if (!alreadyActive && room != null) {
+      // Validasi GPS dosen saat membuka sesi baru bila mode Dual-Guard (requireGeofence) aktif
+      if (!alreadyActive && effectiveGeo && room != null) {
         final geoResult = await GeofenceService.validateUserLocation(
           targetLat: room.lat,
           targetLng: room.lng,
@@ -194,6 +208,7 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
         course: course,
         sessionType: sessionType,
         eventTitle: sessionType == 'Reguler' ? null : eventTitle?.trim(),
+        requireGeofence: effectiveGeo,
       );
 
       if (!mounted) return;
@@ -201,15 +216,17 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
 
       // Masuk ke mode proyektor dengan data sesi riil
       final resolvedType = SessionTypes.normalize(session['session_type']?.toString());
+      final resolvedGeo = resolvedType == 'reguler' || session['require_geofence'] != false;
       await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => LecturerQrProjectorScreen(
             sessionId: session['id'].toString(),
             courseName: (session['event_title'] ?? course.name).toString(),
-            roomName: course.room?.name ?? '-',
+            roomName: (session['room_name'] ?? course.room?.name ?? '-').toString(),
             sessionType: resolvedType,
             parentCourseName: resolvedType == 'reguler' ? null : course.name,
+            requireGeofence: resolvedGeo,
           ),
         ),
       );
@@ -601,6 +618,7 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
 
   // Kembali ke mode proyektor untuk sesi yang masih aktif
   Future<void> _resumeSession(LecturerSessionRecord s) async {
+    final isFreeLocation = s.isEvent && (s.roomName ?? '').startsWith('Bebas Lokasi');
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -610,6 +628,7 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
           roomName: s.roomName ?? '-',
           sessionType: s.sessionType,
           parentCourseName: s.isEvent ? s.courseName : null,
+          requireGeofence: !isFreeLocation,
         ),
       ),
     );
@@ -929,7 +948,14 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textDark),
                         ),
                         const SizedBox(height: 2),
-                        const Text('Titik GPS & radius dikunci oleh admin', style: TextStyle(fontSize: 10, color: AppColors.textGrey)),
+                        Text(
+                          (focus != null &&
+                                  focus.isEvent &&
+                                  (focus.roomName ?? '').startsWith('Bebas Lokasi'))
+                              ? 'Tanpa batas jarak GPS • tetap memakai QR dinamis 30 detik'
+                              : 'Titik GPS & radius dikunci oleh admin',
+                          style: const TextStyle(fontSize: 10, color: AppColors.textGrey),
+                        ),
                       ],
                     ),
                   ),
@@ -1657,7 +1683,11 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
 class _OpenSessionSheet extends StatefulWidget {
   final LecturerOverview overview;
   final String initialCategory;
-  final ({bool canOpen, String reason}) Function(CourseEntity course, String category) statusResolver;
+  final ({bool canOpen, String reason}) Function(
+    CourseEntity course,
+    String category,
+    bool requireGeofence,
+  ) statusResolver;
 
   const _OpenSessionSheet({
     required this.overview,
@@ -1671,6 +1701,7 @@ class _OpenSessionSheet extends StatefulWidget {
 
 class _OpenSessionSheetState extends State<_OpenSessionSheet> {
   late String _category = widget.initialCategory;
+  bool _requireGeofence = true; // default Dual-Guard; khusus Event bisa diubah ke Bebas Jarak
   final TextEditingController _titleCtrl = TextEditingController();
   String? _titleError;
 
@@ -1685,6 +1716,9 @@ class _OpenSessionSheetState extends State<_OpenSessionSheet> {
   void _selectCategory(String value) {
     setState(() {
       _category = value;
+      if (value == 'Reguler') {
+        _requireGeofence = true;
+      }
       _titleError = null;
     });
   }
@@ -1696,16 +1730,22 @@ class _OpenSessionSheetState extends State<_OpenSessionSheet> {
         setState(() => _titleError = 'Isi judul event minimal 3 karakter dulu.');
         return;
       }
-      Navigator.pop(context, (course: course, category: _category, eventTitle: title));
+      Navigator.pop(
+        context,
+        (course: course, category: _category, eventTitle: title, requireGeofence: _requireGeofence),
+      );
       return;
     }
-    Navigator.pop(context, (course: course, category: _category, eventTitle: null));
+    Navigator.pop(
+      context,
+      (course: course, category: _category, eventTitle: null, requireGeofence: true),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final maxHeight = MediaQuery.of(context).size.height * 0.85;
+    final maxHeight = MediaQuery.of(context).size.height * 0.88;
 
     return SafeArea(
       child: ConstrainedBox(
@@ -1790,7 +1830,7 @@ class _OpenSessionSheetState extends State<_OpenSessionSheet> {
                 ],
               ),
 
-              // Langkah 2: Judul Event (hanya saat Workshop / Kuliah Tamu)
+              // Langkah 2 & 3 khusus Event (Judul Event + Mode Lokasi)
               if (_isEvent) ...[
                 const SizedBox(height: 14),
                 const Text(
@@ -1826,16 +1866,45 @@ class _OpenSessionSheetState extends State<_OpenSessionSheet> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 12),
                 const Text(
-                  'Event boleh dibuka di luar jam jadwal reguler dan absennya tidak dihitung alpa.',
-                  style: TextStyle(fontSize: 10, color: AppColors.textGrey),
+                  '3. Mode Lokasi Presensi',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textGrey),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _locationModeChip(
+                        requireGeo: true,
+                        title: 'Lokasi Ruangan',
+                        subtitle: 'Dual-Guard (QR + GPS)',
+                        icon: Icons.location_on_rounded,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _locationModeChip(
+                        requireGeo: false,
+                        title: 'Bebas Jarak',
+                        subtitle: 'Luar Kampus / Online',
+                        icon: Icons.public_rounded,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _requireGeofence
+                      ? 'Acara di kampus: dosen & mahasiswa wajib berada di dalam radius ruangan.'
+                      : 'Acara luar kampus / online: tanpa cek jarak GPS, tetap pakai QR dinamis 30 detik.',
+                  style: const TextStyle(fontSize: 10, color: AppColors.textGrey),
                 ),
               ],
 
               const SizedBox(height: 14),
               Text(
-                _isEvent ? '3. Pilih Mata Kuliah Induk' : '2. Pilih Mata Kuliah',
+                _isEvent ? '4. Pilih Mata Kuliah Induk' : '2. Pilih Mata Kuliah',
                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textGrey),
               ),
               const SizedBox(height: 6),
@@ -1847,8 +1916,12 @@ class _OpenSessionSheetState extends State<_OpenSessionSheet> {
                   separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
                   itemBuilder: (_, idx) {
                     final c = widget.overview.courses[idx];
-                    final st = widget.statusResolver(c, _category);
+                    final effectiveGeo = _isEvent ? _requireGeofence : true;
+                    final st = widget.statusResolver(c, _category, effectiveGeo);
                     final accent = _isEvent ? AppColors.badgeOrange : AppColors.primary;
+                    final roomInfo = (_isEvent && !_requireGeofence)
+                        ? 'Bebas Lokasi'
+                        : (c.room?.name ?? 'Tanpa ruangan');
                     return ListTile(
                       contentPadding: const EdgeInsets.symmetric(vertical: 2),
                       enabled: st.canOpen,
@@ -1861,7 +1934,7 @@ class _OpenSessionSheetState extends State<_OpenSessionSheet> {
                         ),
                       ),
                       subtitle: Text(
-                        '${c.code} • ${c.room?.name ?? 'Tanpa ruangan'}\n${st.reason}',
+                        '${c.code} • $roomInfo\n${st.reason}',
                         style: TextStyle(
                           fontSize: 11,
                           color: st.canOpen ? AppColors.textGrey : AppColors.badgeOrange,
@@ -1880,6 +1953,61 @@ class _OpenSessionSheetState extends State<_OpenSessionSheet> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _locationModeChip({
+    required bool requireGeo,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+  }) {
+    final isSelected = _requireGeofence == requireGeo;
+    final activeColor = requireGeo ? AppColors.primary : AppColors.badgeOrange;
+    return InkWell(
+      onTap: () => setState(() => _requireGeofence = requireGeo),
+      borderRadius: BorderRadius.circular(12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? activeColor.withValues(alpha: 0.1) : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? activeColor : const Color(0xFFE2E8F0),
+            width: isSelected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: isSelected ? activeColor : AppColors.textGrey),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: isSelected ? activeColor : AppColors.textDark,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 9, color: AppColors.textGrey),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

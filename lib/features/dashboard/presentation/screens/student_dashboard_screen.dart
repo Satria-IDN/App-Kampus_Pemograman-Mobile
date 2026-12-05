@@ -1484,33 +1484,41 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                             return;
                           }
 
-                          // D. Ambil koordinat dinamis sesi via ClassSessionService (Clean Architecture)
+                          // D. Ambil konfigurasi lokasi & mode geofence sesi via ClassSessionService
                           final sessionData = await ClassSessionService.getSessionLocation(sessionId);
+                          final String sessionType = SessionTypes.normalize(sessionData['session_type']?.toString());
+                          final bool requireGeofence =
+                              sessionType == 'reguler' || sessionData['require_geofence'] != false;
 
-                          final double lecturerLat = (sessionData['target_lat'] as num).toDouble();
-                          final double lecturerLng = (sessionData['target_lng'] as num).toDouble();
-                          final double sessionRadius = ((sessionData['radius_meter'] ?? 50) as num).toDouble();
+                          GeofenceResult? geoResult;
+                          if (requireGeofence) {
+                            final double lecturerLat = (sessionData['target_lat'] as num).toDouble();
+                            final double lecturerLng = (sessionData['target_lng'] as num).toDouble();
+                            final double sessionRadius = ((sessionData['radius_meter'] ?? 50) as num).toDouble();
 
-                          // E. Eksekusi validasi lokasi dinamis & mock detection via GeofenceService
-                          final geoResult = await GeofenceService.validateUserLocation(
-                            targetLat: lecturerLat,
-                            targetLng: lecturerLng,
-                            radiusInMeters: sessionRadius,
-                            bufferTolerance: 0.0, // batas tegas sesuai radius ruangan
-                          );
+                            // E. Eksekusi validasi lokasi dinamis & mock detection via GeofenceService
+                            geoResult = await GeofenceService.validateUserLocation(
+                              targetLat: lecturerLat,
+                              targetLng: lecturerLng,
+                              radiusInMeters: sessionRadius,
+                              bufferTolerance: 0.0, // batas tegas sesuai radius ruangan
+                            );
 
-                          if (!geoResult.isWithinRange) {
-                            if (!context.mounted) return;
-                            await _showOutOfRangeNotice(geoResult, sessionRadius);
-                            return;
+                            if (!geoResult.isWithinRange) {
+                              if (!context.mounted) return;
+                              await _showOutOfRangeNotice(geoResult, sessionRadius);
+                              return;
+                            }
                           }
 
                           // F. Catat presensi ke database via RPC Stored Procedure.
-                          //    QR v2: server memeriksa token HMAC dan menghitung jarak sendiri.
+                          //    QR v2: server memeriksa token HMAC dan (jika wajib geofence)
+                          //    menghitung jarak sendiri.
                           final Map<String, dynamic> response;
-                          final lat = geoResult.latitude;
-                          final lng = geoResult.longitude;
-                          if (isSecure && lat != null && lng != null) {
+                          final lat = geoResult?.latitude;
+                          final lng = geoResult?.longitude;
+                          final isMocked = geoResult?.isMocked ?? false;
+                          if (isSecure && (!requireGeofence || (lat != null && lng != null))) {
                             response = await AttendanceService.submitSecureAttendance(
                               sessionId: sessionId,
                               studentId: currentUserId,
@@ -1518,14 +1526,14 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                               token: payload['token'].toString(),
                               latitude: lat,
                               longitude: lng,
-                              isMocked: geoResult.isMocked,
+                              isMocked: isMocked,
                             );
                           } else {
                             response = await AttendanceService.submitAttendance(
                               sessionId: sessionId,
                               studentId: currentUserId,
-                              distance: geoResult.distanceInMeters,
-                              isMocked: geoResult.isMocked,
+                              distance: geoResult?.distanceInMeters ?? 0,
+                              isMocked: isMocked,
                             );
                           }
 
@@ -1533,10 +1541,13 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
 
                           if (response['success'] == true) {
                             _loadOverview(); // perbarui riwayat, persentase, dan kuota alpa
+                            final suffix = requireGeofence && geoResult != null
+                                ? ' (Jarak: ${geoResult.distanceInMeters.toStringAsFixed(1)}m)'
+                                : ' (Event Bebas Jarak)';
                             messenger.showSnackBar(
                               SnackBar(
                                 backgroundColor: AppColors.badgeGreen,
-                                content: Text('${response['message']} (Jarak: ${geoResult.distanceInMeters.toStringAsFixed(1)}m)'),
+                                content: Text('${response['message']}$suffix'),
                               ),
                             );
                           } else {

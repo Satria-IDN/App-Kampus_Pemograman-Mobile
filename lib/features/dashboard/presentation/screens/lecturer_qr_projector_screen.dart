@@ -23,6 +23,7 @@ class LecturerQrProjectorScreen extends StatefulWidget {
   final String roomName;
   final String sessionType; // reguler | workshop | kuliah_tamu
   final String? parentCourseName; // nama mata kuliah induk bila ini adalah event
+  final bool requireGeofence;
 
   const LecturerQrProjectorScreen({
     super.key,
@@ -31,6 +32,7 @@ class LecturerQrProjectorScreen extends StatefulWidget {
     this.roomName = 'Lab Komputer 301',
     this.sessionType = 'reguler',
     this.parentCourseName,
+    this.requireGeofence = true,
   });
 
   @override
@@ -311,9 +313,10 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
     final normalizedType = SessionTypes.normalize(widget.sessionType);
     final isEvent = normalizedType != 'reguler';
     final badgeColor = isEvent ? AppColors.badgeOrange : AppColors.primary;
+    final locationLabel = widget.requireGeofence ? widget.roomName : 'Bebas Jarak (QR Dinamis)';
     final subtitleText = isEvent && widget.parentCourseName != null
-        ? '${widget.parentCourseName} • ${widget.roomName}'
-        : '${widget.roomName} • Sesi Aktif';
+        ? '${widget.parentCourseName} • $locationLabel'
+        : '$locationLabel • Sesi Aktif';
 
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A), // Latar gelap elegan untuk proyektor
@@ -496,11 +499,13 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Pastikan mahasiswa berada di dalam radius presensi ruangan',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
-            ),
+            Text(
+            widget.requireGeofence
+                ? 'Pastikan mahasiswa berada di dalam radius presensi ruangan'
+                : 'Event Bebas Jarak: mahasiswa cukup memindai QR dinamis ini',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
+          ),
             const SizedBox(height: 4),
             const Text(
               'Keluar lewat tombol Kembali tidak menutup sesi — bisa dilanjutkan lagi kapan saja',

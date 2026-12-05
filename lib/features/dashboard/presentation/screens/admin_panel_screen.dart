@@ -222,13 +222,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 }),
                 _buildMasterTab('Matkul', Icons.auto_stories_rounded, () {
                   setState(() {
-                    _selectedMasterTab = 'Matkul';
+                    _selectedMasterTab = 'Titik GPS';
                     _currentNavIndex = 1;
                   });
                 }),
-                _buildMasterTab('Kelola Akun', Icons.people_alt_rounded, () {
+                _buildMasterTab('Kelola Akun', Icons.people_alt_rounded, () async {
                   setState(() => _selectedMasterTab = 'Kelola Akun');
-                  _showKelolaAkunSheet();
+                  await _showKelolaAkunSheet();
+                  if (mounted) {
+                    setState(() => _selectedMasterTab = 'Titik GPS');
+                  }
                 }),
               ],
             ),
@@ -246,10 +249,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   // ==========================================
   // MODAL KELOLA AKUN TERPADU & AMAN (ROLE FILTER)
   // ==========================================
-  void _showKelolaAkunSheet() {
+  Future<void> _showKelolaAkunSheet() {
     String selectedFilter = 'semua'; // 'semua', 'mahasiswa', 'dosen', 'admin'
 
-    showModalBottomSheet(
+    return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -311,9 +314,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
-                        onPressed: () => _showAddUserDialog(onAdded: () {
-                          _fetchUserProfiles();
-                          setSheetState(() {});
+                        onPressed: () => _showAddUserDialog(onAdded: () async {
+                          if (ctx.mounted) setSheetState(() {});
+                          await _fetchUserProfiles();
+                          if (ctx.mounted) setSheetState(() {});
                         }),
                         icon: const Icon(Icons.person_add_rounded, size: 16, color: Colors.white),
                         label: const Text('Tambah Akun', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
@@ -444,41 +448,50 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                               ),
 
                               // 4. Menu Aksi Titik Tiga
-                              PopupMenuButton<String>(
-                                icon: const Icon(Icons.more_vert_rounded, size: 18, color: AppColors.textGrey),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                onSelected: (val) {
-                                  if (val == 'reset') {
-                                    _showResetPasswordDialog(user);
-                                  } else if (val == 'delete') {
-                                    _showDeleteUserDialog(user, onDeleted: () {
-                                      _fetchUserProfiles();
-                                      setSheetState(() {});
-                                    });
-                                  }
+                              Builder(
+                                builder: (_) {
+                                  final isSelf = widget.user != null &&
+                                      (user['id']?.toString() == widget.user!.id ||
+                                          user['identifier_id']?.toString() == widget.user!.identifierId);
+                                  return PopupMenuButton<String>(
+                                    icon: const Icon(Icons.more_vert_rounded, size: 18, color: AppColors.textGrey),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    onSelected: (val) {
+                                      if (val == 'reset') {
+                                        _showResetPasswordDialog(user);
+                                      } else if (val == 'delete' && !isSelf) {
+                                        _showDeleteUserDialog(user, onDeleted: () async {
+                                          if (ctx.mounted) setSheetState(() {});
+                                          await _fetchUserProfiles();
+                                          if (ctx.mounted) setSheetState(() {});
+                                        });
+                                      }
+                                    },
+                                    itemBuilder: (context) => [
+                                      const PopupMenuItem(
+                                        value: 'reset',
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.lock_reset_rounded, size: 18, color: AppColors.primary),
+                                            SizedBox(width: 8),
+                                            Text('Reset Kata Sandi', style: TextStyle(fontSize: 12)),
+                                          ],
+                                        ),
+                                      ),
+                                      if (!isSelf)
+                                        const PopupMenuItem(
+                                          value: 'delete',
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.badgeRed),
+                                              SizedBox(width: 8),
+                                              Text('Hapus Akun', style: TextStyle(fontSize: 12, color: AppColors.badgeRed)),
+                                            ],
+                                          ),
+                                        ),
+                                    ],
+                                  );
                                 },
-                                itemBuilder: (context) => [
-                                  const PopupMenuItem(
-                                    value: 'reset',
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.lock_reset_rounded, size: 18, color: AppColors.primary),
-                                        SizedBox(width: 8),
-                                        Text('Reset Kata Sandi', style: TextStyle(fontSize: 12)),
-                                      ],
-                                    ),
-                                  ),
-                                  const PopupMenuItem(
-                                    value: 'delete',
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.badgeRed),
-                                        SizedBox(width: 8),
-                                        Text('Hapus Akun', style: TextStyle(fontSize: 12, color: AppColors.badgeRed)),
-                                      ],
-                                    ),
-                                  ),
-                                ],
                               ),
                             ],
                           ),
