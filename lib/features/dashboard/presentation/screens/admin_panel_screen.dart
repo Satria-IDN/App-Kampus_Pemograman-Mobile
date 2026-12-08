@@ -453,12 +453,22 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                                   final isSelf = widget.user != null &&
                                       (user['id']?.toString() == widget.user!.id ||
                                           user['identifier_id']?.toString() == widget.user!.identifierId);
+                                  final isKrsLocked = user['krs_locked'] == true;
                                   return PopupMenuButton<String>(
                                     icon: const Icon(Icons.more_vert_rounded, size: 18, color: AppColors.textGrey),
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                    onSelected: (val) {
+                                    onSelected: (val) async {
                                       if (val == 'reset') {
                                         _showResetPasswordDialog(user);
+                                      } else if (val == 'toggle_krs_lock' && isMhs) {
+                                        await _toggleStudentKrsLock(
+                                          user,
+                                          !isKrsLocked,
+                                          onChanged: () async {
+                                            await _fetchUserProfiles();
+                                            if (ctx.mounted) setSheetState(() {});
+                                          },
+                                        );
                                       } else if (val == 'delete' && !isSelf) {
                                         _showDeleteUserDialog(user, onDeleted: () async {
                                           if (ctx.mounted) setSheetState(() {});
@@ -468,6 +478,28 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                                       }
                                     },
                                     itemBuilder: (context) => [
+                                      if (isMhs)
+                                        PopupMenuItem(
+                                          value: 'toggle_krs_lock',
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                isKrsLocked ? Icons.lock_open_rounded : Icons.lock_rounded,
+                                                size: 18,
+                                                color: isKrsLocked ? AppColors.badgeGreen : AppColors.badgeOrange,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                isKrsLocked ? 'Buka Kunci KRS' : 'Kunci KRS',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: isKrsLocked ? AppColors.badgeGreen : AppColors.badgeOrange,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       const PopupMenuItem(
                                         value: 'reset',
                                         child: Row(
@@ -532,6 +564,48 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         ),
       ),
     );
+  }
+
+  // ==========================================
+  // BUKA / KUNCI KRS MAHASISWA DARI KELOLA AKUN
+  // ==========================================
+  Future<void> _toggleStudentKrsLock(
+    Map<String, dynamic> user,
+    bool locked, {
+    required Future<void> Function() onChanged,
+  }) async {
+    try {
+      await _supabase
+          .from('profiles')
+          .update({'krs_locked': locked})
+          .eq('id', user['id']);
+      await onChanged();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.badgeGreen,
+            content: Text(
+              locked
+                  ? 'KRS ${user['name']} berhasil dikunci.'
+                  : 'Kunci KRS ${user['name']} dibuka. Mahasiswa kini boleh revisi KRS.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.badgeRed,
+            content: Text(
+              '$e'.contains('krs_locked')
+                  ? 'Jalankan SQL supabase/krs_lock.sql di Supabase terlebih dahulu.'
+                  : 'Gagal memperbarui kunci KRS: $e',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   // ==========================================

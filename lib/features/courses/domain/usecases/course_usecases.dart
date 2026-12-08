@@ -87,6 +87,34 @@ class SaveEnrollments {
       _repo.saveEnrollments(courseId, studentIds);
 }
 
+class SetStudentsKrsLock {
+  final CourseRepository _repo;
+  const SetStudentsKrsLock(this._repo);
+
+  Future<void> call(List<String> studentIds, bool locked) =>
+      _repo.setStudentsKrsLock(studentIds, locked);
+}
+
+class GetStudentKrsState {
+  final CourseRepository _repo;
+  const GetStudentKrsState(this._repo);
+
+  Future<StudentKrsState> call(String studentId) =>
+      _repo.getStudentKrsState(studentId);
+}
+
+class SubmitStudentKrs {
+  final CourseRepository _repo;
+  const SubmitStudentKrs(this._repo);
+
+  Future<String> call(String studentId, Set<String> courseIds) {
+    if (courseIds.isEmpty) {
+      throw 'Pilih minimal 1 mata kuliah sebelum menyimpan KRS.';
+    }
+    return _repo.submitStudentKrs(studentId, courseIds);
+  }
+}
+
 /// Aturan bisnis jadwal: jam selesai setelah jam mulai, tidak ada slot ganda.
 class SetCourseSchedules {
   final CourseRepository _repo;

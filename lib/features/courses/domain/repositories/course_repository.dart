@@ -17,8 +17,13 @@ abstract class CourseRepository {
   /// Mengganti seluruh jadwal mingguan sebuah mata kuliah.
   Future<void> setSchedules(String courseId, List<CourseScheduleEntity> schedules);
 
-  // --- KRS: peserta mata kuliah ---
-  Future<List<StudentOption>> getStudents();  
+  // --- KRS: peserta mata kuliah & kunci KRS ---
+  Future<List<StudentOption>> getStudents();
   Future<Set<String>> getEnrolledStudentIds(String courseId);
   Future<void> saveEnrollments(String courseId, Set<String> studentIds);
+  Future<void> setStudentsKrsLock(List<String> studentIds, bool locked);
+
+  // --- KRS mandiri mahasiswa ---
+  Future<StudentKrsState> getStudentKrsState(String studentId);
+  Future<String> submitStudentKrs(String studentId, Set<String> courseIds);
 }

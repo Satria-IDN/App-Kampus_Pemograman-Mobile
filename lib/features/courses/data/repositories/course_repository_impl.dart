@@ -109,6 +109,7 @@ class CourseRepositoryImpl implements CourseRepository {
               id: r['id'] as String,
               identifierId: (r['identifier_id'] ?? '').toString(),
               name: (r['name'] ?? '').toString(),
+              krsLocked: r['krs_locked'] == true,
             ))
         .toList();
   }
@@ -120,6 +121,28 @@ class CourseRepositoryImpl implements CourseRepository {
   @override
   Future<void> saveEnrollments(String courseId, Set<String> studentIds) =>
       _remote.setEnrollments(courseId, studentIds);
+
+  @override
+  Future<void> setStudentsKrsLock(List<String> studentIds, bool locked) =>
+      _remote.setStudentsKrsLock(studentIds, locked);
+
+  @override
+  Future<StudentKrsState> getStudentKrsState(String studentId) async {
+    final results = await Future.wait<dynamic>([
+      _remote.fetchStudentKrsLocked(studentId),
+      _remote.fetchStudentEnrolledCourseIds(studentId),
+      getAdminCourses(),
+    ]);
+    return StudentKrsState(
+      isLocked: results[0] as bool,
+      enrolledCourseIds: results[1] as Set<String>,
+      allCourses: results[2] as List<AdminCourseEntity>,
+    );
+  }
+
+  @override
+  Future<String> submitStudentKrs(String studentId, Set<String> courseIds) =>
+      _remote.submitStudentKrs(studentId, courseIds);
 
   static String _hhmm(dynamic value) {
     final s = (value ?? '').toString();

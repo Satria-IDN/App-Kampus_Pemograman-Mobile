@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../data/repositories/grade_repository_impl.dart';
+import '../../data/services/grade_excel_exporter.dart';
 import '../../domain/entities/grade_entities.dart';
 import '../../domain/usecases/grade_usecases.dart';
 
@@ -35,6 +36,7 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
   final List<TextEditingController> _weightCtrls = [];
   bool _loading = true;
   bool _saving = false;
+  bool _exporting = false;
   String? _error;
 
   @override
@@ -182,6 +184,61 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
     }
   }
 
+  Future<void> _exportExcel() async {
+    final sheet = _sheet;
+    if (sheet == null || sheet.students.isEmpty || _exporting) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box != null ? box.localToGlobal(Offset.zero) & box.size : null;
+
+    setState(() => _exporting = true);
+    try {
+      final weights = _weightsNow.isValid ? _weightsNow : sheet.weights;
+      final liveSheet = CourseGradeSheet(
+        courseId: sheet.courseId,
+        courseName: sheet.courseName,
+        weights: weights,
+        students: sheet.students.map((s) {
+          final c = _ctrls[s.studentId]!;
+          return StudentGrade(
+            studentId: s.studentId,
+            name: s.name,
+            nim: s.nim,
+            tugas: _parse(c[0].text),
+            kuis: _parse(c[1].text),
+            uts: _parse(c[2].text),
+            uas: _parse(c[3].text),
+            weights: weights,
+          );
+        }).toList(),
+      );
+
+      final result = await GradeExcelExporter.exportCourseGrades(
+        courseCode: widget.courseCode,
+        sheet: liveSheet,
+        shareOrigin: origin,
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.badgeGreen,
+          content: Text('File Excel siap dibagikan: ${result.fileName}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.badgeRed,
+          content: Text('Gagal ekspor Excel: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   Color _letterColor(String? letter) {
     switch (letter) {
       case 'A':
@@ -209,6 +266,32 @@ class _LecturerGradesScreenState extends State<LecturerGradesScreen> {
           'Nilai ${widget.courseCode}',
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
+        actions: [
+          if (_sheet != null && _sheet!.students.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.badgeGreen,
+                  backgroundColor: AppColors.badgeGreen.withValues(alpha: 0.10),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: _exporting ? null : _exportExcel,
+                icon: _exporting
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.badgeGreen),
+                      )
+                    : const Icon(Icons.table_view_rounded, size: 17),
+                label: const Text(
+                  'Excel',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+        ],
       ),
       body: _buildBody(),
       bottomNavigationBar: _sheet == null || _sheet!.students.isEmpty

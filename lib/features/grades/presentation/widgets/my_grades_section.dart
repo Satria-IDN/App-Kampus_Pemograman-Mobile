@@ -1,15 +1,34 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/simple_charts.dart';
+import '../../data/services/grade_excel_exporter.dart';
 import '../../domain/entities/grade_entities.dart';
 
 /// Nilai mahasiswa per mata kuliah, lengkap dengan grafik yang sama dengan milik dosen:
 /// sebaran nilai kelas (huruf milik mahasiswa ditebalkan) dan perbandingan nilai
 /// mahasiswa dengan rata-rata kelas per komponen.
-class MyGradesSection extends StatelessWidget {
+class MyGradesSection extends StatefulWidget {
   final List<MyCourseGrade> grades;
+  final String studentName;
+  final String nim;
+  final String? ipk;
+  final String? totalSks;
 
-  const MyGradesSection({super.key, required this.grades});
+  const MyGradesSection({
+    super.key,
+    required this.grades,
+    this.studentName = 'Mahasiswa',
+    this.nim = '-',
+    this.ipk,
+    this.totalSks,
+  });
+
+  @override
+  State<MyGradesSection> createState() => _MyGradesSectionState();
+}
+
+class _MyGradesSectionState extends State<MyGradesSection> {
+  bool _exporting = false;
 
   Color _letterColor(String? letter) => gradeLetterColors[letter] ?? AppColors.textGrey;
 
@@ -20,14 +39,79 @@ class MyGradesSection extends StatelessWidget {
 
   String _percent(double w) => w == w.roundToDouble() ? w.toStringAsFixed(0) : w.toStringAsFixed(1);
 
+  Future<void> _exportExcel() async {
+    if (widget.grades.isEmpty || _exporting) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box != null ? box.localToGlobal(Offset.zero) & box.size : null;
+
+    setState(() => _exporting = true);
+    try {
+      final result = await GradeExcelExporter.exportStudentGrades(
+        studentName: widget.studentName,
+        nim: widget.nim,
+        ipk: widget.ipk,
+        totalSks: widget.totalSks,
+        grades: widget.grades,
+        shareOrigin: origin,
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.badgeGreen,
+          content: Text('File Excel siap dibagikan: ${result.fileName}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.badgeRed,
+          content: Text('Gagal ekspor Excel: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Nilai Mata Kuliah',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textDark),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Nilai Mata Kuliah',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textDark),
+              ),
+            ),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.badgeGreen,
+                backgroundColor: AppColors.badgeGreen.withValues(alpha: 0.10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: _exporting ? null : _exportExcel,
+              icon: _exporting
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.badgeGreen),
+                    )
+                  : const Icon(Icons.table_view_rounded, size: 15),
+              label: const Text(
+                'Ekspor Excel',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 4),
         const Text(
@@ -35,7 +119,7 @@ class MyGradesSection extends StatelessWidget {
           style: TextStyle(fontSize: 11, color: AppColors.textGrey),
         ),
         const SizedBox(height: 10),
-        ...grades.expand((g) => [_buildCard(g), const SizedBox(height: 10)]),
+        ...widget.grades.expand((g) => [_buildCard(g), const SizedBox(height: 10)]),
       ],
     );
   }

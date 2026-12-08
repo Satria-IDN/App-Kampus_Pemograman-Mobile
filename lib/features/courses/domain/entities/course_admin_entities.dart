@@ -80,10 +80,32 @@ class StudentOption {
   final String id;
   final String identifierId; // NIM
   final String name;
+  final bool krsLocked;
 
   const StudentOption({
     required this.id,
     required this.identifierId,
     required this.name,
+    this.krsLocked = false,
+  });
+
+  StudentOption copyWith({bool? krsLocked}) => StudentOption(
+        id: id,
+        identifierId: identifierId,
+        name: name,
+        krsLocked: krsLocked ?? this.krsLocked,
+      );
+}
+
+/// Keadaan KRS milik seorang mahasiswa (status kunci + daftar matkul tersedia & diambil).
+class StudentKrsState {
+  final bool isLocked;
+  final Set<String> enrolledCourseIds;
+  final List<AdminCourseEntity> allCourses;
+
+  const StudentKrsState({
+    required this.isLocked,
+    required this.enrolledCourseIds,
+    required this.allCourses,
   });
 }

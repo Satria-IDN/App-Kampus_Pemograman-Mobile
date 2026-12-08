@@ -17,6 +17,7 @@ import 'dart:convert';
 import '../../../../core/services/attendance_service.dart';
 import '../../../../core/constants/session_types.dart';
 import '../../../../core/widgets/session_type_filter_bar.dart';
+import '../../../courses/presentation/widgets/student_krs_sheet.dart';
 import '../../../dispensations/data/repositories/dispensation_repository_impl.dart';
 import '../../../grades/data/repositories/grade_repository_impl.dart';
 import '../../../grades/domain/entities/grade_entities.dart';
@@ -933,6 +934,28 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   // ==========================================
   // TAB 1: JADWAL MINGGUAN
   // ==========================================
+  Future<void> _openStudentKrs() async {
+    final studentId = widget.user?.id;
+    if (studentId == null) return;
+
+    final message = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => StudentKrsSheet(studentId: studentId),
+    );
+
+    if (message != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: AppColors.badgeGreen, content: Text(message)),
+      );
+      await Future.wait([_loadOverview(), _loadGrades()]);
+    }
+  }
+
   Widget _buildTabJadwal() {
     final o = _overview;
     final now = DateTime.now();
@@ -959,10 +982,30 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const Text('Jadwal Kuliah', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textDark)),
-          Text(
-            o == null ? '' : '${o.totalSks} SKS Aktif',
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Jadwal Kuliah', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textDark)),
+              if (o != null)
+                Text(
+                  '${o.totalSks} SKS Aktif • ${o.courses.length} Mata Kuliah',
+                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.primary),
+                ),
+            ],
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: _openStudentKrs,
+            icon: const Icon(Icons.assignment_turned_in_rounded, size: 16, color: Colors.white),
+            label: const Text(
+              'KRS Mandiri',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -1108,7 +1151,13 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       ),
       if (_grades.isNotEmpty) ...[
         const SizedBox(height: 20),
-        MyGradesSection(grades: _grades),
+        MyGradesSection(
+          grades: _grades,
+          studentName: name,
+          nim: nim,
+          ipk: ipkText,
+          totalSks: sksText,
+        ),
       ],
       const SizedBox(height: 20),
       Row(

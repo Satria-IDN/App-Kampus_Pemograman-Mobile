@@ -3,6 +3,7 @@ import '../../../../core/constants/session_types.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/simple_charts.dart';
 import '../../../grades/data/repositories/grade_repository_impl.dart';
+import '../../../grades/data/services/grade_excel_exporter.dart';
 import '../../../grades/domain/entities/grade_entities.dart';
 import '../../../grades/domain/usecases/grade_usecases.dart';
 import '../../../session_roster/data/repositories/session_roster_repository_impl.dart';
@@ -42,6 +43,7 @@ class _LecturerCourseDetailScreenState extends State<LecturerCourseDetailScreen>
   CourseGradeSheet? _sheet;
   bool _gradeLoading = true;
   bool _gradeFailed = false;
+  bool _exportingExcel = false;
 
   static const List<String> _shortMonths = [
     'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
@@ -67,6 +69,41 @@ class _LecturerCourseDetailScreenState extends State<LecturerCourseDetailScreen>
         _gradeFailed = true;
         _gradeLoading = false;
       });
+    }
+  }
+
+  Future<void> _exportGradesExcel() async {
+    final sheet = _sheet;
+    if (sheet == null || sheet.students.isEmpty || _exportingExcel) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box != null ? box.localToGlobal(Offset.zero) & box.size : null;
+
+    setState(() => _exportingExcel = true);
+    try {
+      final result = await GradeExcelExporter.exportCourseGrades(
+        courseCode: widget.courseCode,
+        sheet: sheet,
+        shareOrigin: origin,
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.badgeGreen,
+          content: Text('Laporan Excel siap dibagikan: ${result.fileName}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.badgeRed,
+          content: Text('Gagal ekspor Excel: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _exportingExcel = false);
     }
   }
 
@@ -219,7 +256,34 @@ class _LecturerCourseDetailScreenState extends State<LecturerCourseDetailScreen>
                   ),
           ),
           const SizedBox(height: 14),
-          _sectionCard(title: 'Nilai kelas', child: _buildGradeCharts()),
+          _sectionCard(
+            title: 'Nilai kelas',
+            trailing: (_sheet != null && _sheet!.students.isNotEmpty)
+                ? TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.badgeGreen,
+                      backgroundColor: AppColors.badgeGreen.withValues(alpha: 0.10),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: _exportingExcel ? null : _exportGradesExcel,
+                    icon: _exportingExcel
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.badgeGreen),
+                          )
+                        : const Icon(Icons.table_view_rounded, size: 15),
+                    label: const Text(
+                      'Ekspor Excel',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  )
+                : null,
+            child: _buildGradeCharts(),
+          ),
           const SizedBox(height: 14),
           const Text(
             'Rincian per pertemuan',
@@ -314,7 +378,7 @@ class _LecturerCourseDetailScreenState extends State<LecturerCourseDetailScreen>
     );
   }
 
-  Widget _sectionCard({required String title, required Widget child}) {
+  Widget _sectionCard({required String title, Widget? trailing, required Widget child}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -322,7 +386,17 @@ class _LecturerCourseDetailScreenState extends State<LecturerCourseDetailScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textDark)),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
           const SizedBox(height: 10),
           child,
         ],

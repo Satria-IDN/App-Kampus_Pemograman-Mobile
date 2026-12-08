@@ -102,14 +102,26 @@ class CourseRemoteDataSource {
     }
   }
 
-  // --- KRS: peserta mata kuliah ---
+  // --- KRS: peserta mata kuliah & kunci KRS ---
   Future<List<Map<String, dynamic>>> fetchStudents() async {
-    final rows = await _db
-        .from('profiles')
-        .select('id, identifier_id, name')
-        .eq('role', 'mahasiswa')
-        .order('name');
-    return List<Map<String, dynamic>>.from(rows);
+    try {
+      final rows = await _db
+          .from('profiles')
+          .select('id, identifier_id, name, krs_locked')
+          .eq('role', 'mahasiswa')
+          .order('name');
+      return List<Map<String, dynamic>>.from(rows);
+    } on PostgrestException catch (e) {
+      if (e.code == '42703' || e.message.contains('krs_locked')) {
+        final rows = await _db
+            .from('profiles')
+            .select('id, identifier_id, name')
+            .eq('role', 'mahasiswa')
+            .order('name');
+        return List<Map<String, dynamic>>.from(rows);
+      }
+      rethrow;
+    }
   }
 
   Future<Set<String>> fetchEnrolledStudentIds(String courseId) async {
@@ -140,6 +152,73 @@ class CourseRemoteDataSource {
             .inFilter('student_id', toRemove.toList());
       }
     } on PostgrestException catch (e) {
+      throw e.message;
+    }
+  }
+
+  /// Admin membuka atau mengunci akses KRS satu atau banyak mahasiswa.
+  Future<void> setStudentsKrsLock(List<String> studentIds, bool locked) async {
+    if (studentIds.isEmpty) return;
+    try {
+      await _db
+          .from('profiles')
+          .update({'krs_locked': locked})
+          .inFilter('id', studentIds);
+    } on PostgrestException catch (e) {
+      if (e.code == '42703' || e.message.contains('krs_locked')) {
+        throw 'Kolom kunci KRS belum aktif. Jalankan SQL supabase/krs_lock.sql di Supabase SQL Editor.';
+      }
+      throw e.message;
+    }
+  }
+
+  Future<bool> fetchStudentKrsLocked(String studentId) async {
+    try {
+      final row = await _db
+          .from('profiles')
+          .select('krs_locked')
+          .eq('id', studentId)
+          .maybeSingle();
+      return row?['krs_locked'] == true;
+    } on PostgrestException catch (e) {
+      if (e.code == '42703' || e.message.contains('krs_locked')) {
+        return false;
+      }
+      throw e.message;
+    }
+  }
+
+  Future<Set<String>> fetchStudentEnrolledCourseIds(String studentId) async {
+    final rows = await _db
+        .from('enrollments')
+        .select('course_id')
+        .eq('student_id', studentId);
+    return rows.map<String>((r) => r['course_id'].toString()).toSet();
+  }
+
+  /// Mahasiswa menyimpan KRS lalu server langsung mengunci KRS (`krs_locked = true`).
+  Future<String> submitStudentKrs(String studentId, Set<String> courseIds) async {
+    try {
+      final res = await _db.rpc(
+        'submit_student_krs',
+        params: {
+          'p_student_id': studentId,
+          'p_course_ids': courseIds.toList(),
+        },
+      );
+      if (res is Map) {
+        final ok = res['success'] == true;
+        final msg = (res['message'] ?? '').toString();
+        if (!ok) {
+          throw msg.isEmpty ? 'Gagal menyimpan KRS.' : msg;
+        }
+        return msg.isEmpty ? 'KRS tersimpan dan dikunci.' : msg;
+      }
+      return 'KRS tersimpan dan dikunci.';
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883' || e.message.contains('submit_student_krs')) {
+        throw 'Fitur KRS mandiri & kunci belum aktif di database. Jalankan SQL supabase/krs_lock.sql di Supabase SQL Editor.';
+      }
       throw e.message;
     }
   }
