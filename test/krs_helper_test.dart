@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tugas_akhir/core/services/attendance_service.dart';
 import 'package:tugas_akhir/features/courses/domain/entities/course_admin_entities.dart';
 import 'package:tugas_akhir/features/courses/domain/services/krs_helper.dart';
 
@@ -55,6 +56,25 @@ void main() {
       expect(conflicts.first.courseA, 'IF401');
       expect(conflicts.first.courseB, 'IF402');
       expect(conflicts.first.dayOfWeek, 1);
+    });
+
+    test('presensi kelas reguler wajib KRS terkunci, sedangkan event tetap boleh', () {
+      expect(
+        AttendanceService.isClassAttendanceAllowed(sessionType: 'reguler', krsLocked: false),
+        isFalse,
+      );
+      expect(
+        AttendanceService.isClassAttendanceAllowed(sessionType: 'reguler', krsLocked: true),
+        isTrue,
+      );
+      expect(
+        AttendanceService.isClassAttendanceAllowed(sessionType: 'workshop', krsLocked: false),
+        isTrue,
+      );
+      expect(
+        AttendanceService.isClassAttendanceAllowed(sessionType: 'kuliah_tamu', krsLocked: false),
+        isTrue,
+      );
     });
   });
 }

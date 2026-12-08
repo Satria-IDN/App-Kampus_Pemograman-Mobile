@@ -30,4 +30,7 @@ class SessionTypes {
         return 'Reguler';
     }
   }
+
+  /// True bila sesi merupakan event (Workshop / Kuliah Tamu), bukan kelas reguler.
+  static bool isEvent(String? raw) => normalize(raw) != 'reguler';
 }

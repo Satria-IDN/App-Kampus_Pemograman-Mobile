@@ -1,11 +1,81 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../constants/session_types.dart';
 
 class AttendanceService {
+  static const String krsUnlockedErrorMessage =
+      'Presensi kelas ditolak: KRS Anda belum dikunci. '
+      'Buka tab Jadwal → KRS Mandiri lalu tekan "Simpan & Kunci KRS" terlebih dahulu.';
+
+  /// Aturan akademik: presensi kelas reguler hanya diperbolehkan jika KRS sudah
+  /// dikunci (`krs_locked == true`). Sesi event (Workshop / Kuliah Tamu) tetap
+  /// boleh diikuti.
+  static bool isClassAttendanceAllowed({
+    required String sessionType,
+    required bool krsLocked,
+  }) {
+    if (SessionTypes.isEvent(sessionType)) return true;
+    return krsLocked;
+  }
+
+  /// Memeriksa apakah KRS mahasiswa sudah dikunci di tabel `profiles`.
+  /// Jika kolom `krs_locked` belum tersedia di database lama, mengembalikan `true`
+  /// agar kompatibel dengan instalasi sebelum migrasi.
+  static Future<bool> isStudentKrsLocked(String studentId) async {
+    try {
+      final row = await Supabase.instance.client
+          .from('profiles')
+          .select('krs_locked')
+          .eq('id', studentId)
+          .maybeSingle();
+      return row?['krs_locked'] == true;
+    } on PostgrestException catch (e) {
+      if (e.code == '42703' || e.message.contains('krs_locked')) {
+        return true;
+      }
+      rethrow;
+    }
+  }
+
+  /// Validasi prasyarat KRS terkunci sebelum mencatat presensi kelas reguler.
+  /// Mengembalikan `null` jika diperbolehkan, atau map respon gagal jika ditolak.
+  static Future<Map<String, dynamic>?> checkKrsAttendanceGuard({
+    required String sessionId,
+    required String studentId,
+    String? sessionType,
+  }) async {
+    try {
+      String resolvedType = sessionType ?? 'reguler';
+      if (sessionType == null) {
+        final sessionRow = await Supabase.instance.client
+            .from('class_sessions')
+            .select('session_type')
+            .eq('id', sessionId)
+            .maybeSingle();
+        resolvedType = sessionRow?['session_type']?.toString() ?? 'reguler';
+      }
+
+      if (SessionTypes.isEvent(resolvedType)) return null;
+
+      final locked = await isStudentKrsLocked(studentId);
+      if (!isClassAttendanceAllowed(sessionType: resolvedType, krsLocked: locked)) {
+        return {
+          'success': false,
+          'code': 'krs_unlocked',
+          'message': krsUnlockedErrorMessage,
+        };
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<Map<String, dynamic>> submitAttendance({
     required String sessionId,
     required String? studentId,
     required double distance,
     required bool isMocked,
+    String? sessionType,
   }) async {
     if (studentId == null) {
       return {
@@ -13,6 +83,13 @@ class AttendanceService {
         'message': 'Autentikasi gagal: Sesi login mahasiswa tidak valid.',
       };
     }
+
+    final krsBlock = await checkKrsAttendanceGuard(
+      sessionId: sessionId,
+      studentId: studentId,
+      sessionType: sessionType,
+    );
+    if (krsBlock != null) return krsBlock;
 
     try {
       final response = await Supabase.instance.client.rpc(
@@ -53,6 +130,7 @@ class AttendanceService {
     double? latitude,
     double? longitude,
     required bool isMocked,
+    String? sessionType,
   }) async {
     if (studentId == null) {
       return {
@@ -60,6 +138,13 @@ class AttendanceService {
         'message': 'Autentikasi gagal: Sesi login mahasiswa tidak valid.',
       };
     }
+
+    final krsBlock = await checkKrsAttendanceGuard(
+      sessionId: sessionId,
+      studentId: studentId,
+      sessionType: sessionType,
+    );
+    if (krsBlock != null) return krsBlock;
 
     try {
       final response = await Supabase.instance.client.rpc(

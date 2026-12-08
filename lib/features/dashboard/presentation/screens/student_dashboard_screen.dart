@@ -57,6 +57,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   bool _isLoadingOverview = true;
   String? _overviewError;
   bool _isOffline = false; // true bila data yang tampil berasal dari cache luring (FR-14)
+  bool? _isKrsLocked; // null = belum dimuat, false = KRS belum dikunci (absen kelas belum aktif)
   int _reminderLeadMinutes = LocalNotificationService.reminderLeadMinutes;
 
   @override
@@ -168,10 +169,16 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     });
 
     try {
-      final data = await _getOverview(studentId);
+      final results = await Future.wait([
+        _getOverview(studentId),
+        AttendanceService.isStudentKrsLocked(studentId).catchError((_) => true),
+      ]);
+      final data = results[0] as StudentOverview;
+      final krsLocked = results[1] as bool;
       if (!mounted) return;
       setState(() {
         _overview = data;
+        _isKrsLocked = krsLocked;
         _isLoadingOverview = false;
         _isOffline = false;
       });
@@ -234,6 +241,115 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         ],
       ),
     );
+  }
+
+  Widget _krsUnlockedBanner() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFED7AA)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.badgeOrange.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.lock_open_rounded, size: 18, color: AppColors.badgeOrange),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'KRS Belum Dikunci',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppColors.textDark),
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  'Presensi kelas reguler belum aktif sebelum KRS dikunci. Simpan & kunci KRS terlebih dahulu untuk mengikuti presensi kelas.',
+                  style: TextStyle(fontSize: 11, color: AppColors.textDark, height: 1.35),
+                ),
+                const SizedBox(height: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.badgeOrange,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    minimumSize: const Size(0, 32),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: _openStudentKrs,
+                  icon: const Icon(Icons.lock_rounded, size: 14, color: Colors.white),
+                  label: const Text(
+                    'Buka & Kunci KRS',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showKrsLockRequiredDialog() async {
+    if (!mounted) return;
+    final openKrs = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.lock_clock_rounded, color: AppColors.badgeOrange, size: 22),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'KRS Belum Dikunci',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Presensi kelas reguler hanya bisa dilakukan setelah KRS Anda dikunci.\n\n'
+          'Silakan buka KRS Mandiri, pastikan mata kuliah Anda sudah benar, lalu tekan "Simpan & Kunci KRS".',
+          style: TextStyle(fontSize: 12.5, color: AppColors.textDark, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Tutup', style: TextStyle(color: AppColors.textGrey)),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.assignment_turned_in_rounded, size: 16, color: Colors.white),
+            label: const Text(
+              'Buka KRS Mandiri',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (openKrs == true && mounted) {
+      await _openStudentKrs();
+    }
   }
 
   static const List<String> _monthNames = [
@@ -638,6 +754,8 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       ),
       const SizedBox(height: 12),
 
+      if (_isKrsLocked == false) _krsUnlockedBanner(),
+
       // Banner sesi siap presensi (membedakan Event Workshop/Kuliah Tamu vs Sesi Reguler)
       if (o.activeSessions.isNotEmpty) ...[
         for (final a in o.activeSessions) ...[
@@ -770,7 +888,9 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     final badgeText = SessionTypes.label(a.sessionType).toUpperCase();
 
     return InkWell(
-      onTap: () => _showDualGuardScannerModal(context),
+      onTap: () => (!isEvent && _isKrsLocked == false)
+          ? _showKrsLockRequiredDialog()
+          : _showDualGuardScannerModal(context),
       borderRadius: BorderRadius.circular(14),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1010,6 +1130,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         ],
       ),
       const SizedBox(height: 16),
+      if (_isKrsLocked == false) _krsUnlockedBanner(),
       Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
@@ -1536,6 +1657,23 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                           // D. Ambil konfigurasi lokasi & mode geofence sesi via ClassSessionService
                           final sessionData = await ClassSessionService.getSessionLocation(sessionId);
                           final String sessionType = SessionTypes.normalize(sessionData['session_type']?.toString());
+
+                          // D2. Aturan akademik: kelas reguler wajib KRS sudah dikunci (event tetap boleh).
+                          if (!SessionTypes.isEvent(sessionType)) {
+                            final isLockedNow = await AttendanceService.isStudentKrsLocked(currentUserId);
+                            if (mounted) {
+                              setState(() => _isKrsLocked = isLockedNow);
+                            }
+                            if (!AttendanceService.isClassAttendanceAllowed(
+                              sessionType: sessionType,
+                              krsLocked: isLockedNow,
+                            )) {
+                              if (!context.mounted) return;
+                              await _showKrsLockRequiredDialog();
+                              return;
+                            }
+                          }
+
                           final bool requireGeofence =
                               sessionType == 'reguler' || sessionData['require_geofence'] != false;
 
@@ -1576,6 +1714,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                               latitude: lat,
                               longitude: lng,
                               isMocked: isMocked,
+                              sessionType: sessionType,
                             );
                           } else {
                             response = await AttendanceService.submitAttendance(
@@ -1583,6 +1722,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                               studentId: currentUserId,
                               distance: geoResult?.distanceInMeters ?? 0,
                               isMocked: isMocked,
+                              sessionType: sessionType,
                             );
                           }
 
@@ -2021,7 +2161,9 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
               height: 38,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, elevation: 0),
-                onPressed: () => _showDualGuardScannerModal(context),
+                onPressed: () => _isKrsLocked == false
+                    ? _showKrsLockRequiredDialog()
+                    : _showDualGuardScannerModal(context),
                 icon: const Icon(Icons.qr_code_scanner, size: 16, color: Colors.white),
                 label: const Text('Scan Presensi Sekarang', style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold)),
               ),
