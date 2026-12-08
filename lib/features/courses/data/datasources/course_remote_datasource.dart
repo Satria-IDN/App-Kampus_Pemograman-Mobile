@@ -216,11 +216,61 @@ class CourseRemoteDataSource {
       }
       return 'KRS tersimpan dan dikunci.';
     } on PostgrestException catch (e) {
+      // Fallback kompatibel bila fungsi RPC lama masih memiliki error cast enum `user_role`
+      if (e.code == '22P02' || e.message.contains('user_role')) {
+        return _submitStudentKrsFallback(studentId, courseIds);
+      }
       if (e.code == 'PGRST202' || e.code == '42883' || e.message.contains('submit_student_krs')) {
         throw 'Fitur KRS mandiri & kunci belum aktif di database. Jalankan SQL supabase/krs_lock.sql di Supabase SQL Editor.';
       }
       throw e.message;
     }
+  }
+
+  /// Fallback penyimpanan & penguncian KRS langsung ke tabel bila RPC belum diperbarui.
+  Future<String> _submitStudentKrsFallback(String studentId, Set<String> courseIds) async {
+    if (courseIds.isEmpty) {
+      throw 'Pilih minimal 1 mata kuliah.';
+    }
+
+    final alreadyLocked = await fetchStudentKrsLocked(studentId);
+    if (alreadyLocked) {
+      throw 'KRS Anda sudah terkunci. Hubungi Admin untuk membuka kunci revisi KRS.';
+    }
+
+    final selectedRows = await _db
+        .from('courses')
+        .select('id, sks')
+        .inFilter('id', courseIds.toList());
+
+    final validIds = selectedRows.map<String>((r) => r['id'].toString()).toSet();
+    final totalSks = selectedRows.fold<int>(
+      0,
+      (sum, r) => sum + ((r['sks'] as num?)?.toInt() ?? 0),
+    );
+    if (totalSks > 24) {
+      throw 'Total SKS ($totalSks SKS) melebihi batas maksimal 24 SKS.';
+    }
+
+    final current = await fetchStudentEnrolledCourseIds(studentId);
+    final toAdd = validIds.difference(current);
+    final toRemove = current.difference(validIds);
+
+    if (toRemove.isNotEmpty) {
+      await _db
+          .from('enrollments')
+          .delete()
+          .eq('student_id', studentId)
+          .inFilter('course_id', toRemove.toList());
+    }
+    if (toAdd.isNotEmpty) {
+      await _db.from('enrollments').insert(
+            toAdd.map((cid) => {'student_id': studentId, 'course_id': cid}).toList(),
+          );
+    }
+
+    await setStudentsKrsLock([studentId], true);
+    return 'KRS tersimpan ($totalSks SKS) dan otomatis dikunci.';
   }
 
   /// Mengganti seluruh jadwal mingguan matkul. Jika penyimpanan gagal,

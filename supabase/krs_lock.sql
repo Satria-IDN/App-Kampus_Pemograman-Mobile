@@ -34,7 +34,7 @@ begin
     return json_build_object('success', false, 'message', 'Akun mahasiswa tidak ditemukan.');
   end if;
 
-  if lower(coalesce(v_profile.role, '')) <> 'mahasiswa' then
+  if lower(coalesce(v_profile.role::text, '')) <> 'mahasiswa' then
     return json_build_object('success', false, 'message', 'Fitur KRS mandiri hanya untuk mahasiswa.');
   end if;
 
