@@ -4,6 +4,7 @@ import '../../../../core/services/background_sync.dart';
 import '../../../../core/services/local_notification_service.dart';
 import '../../../../core/services/offline_cache_service.dart';
 import '../../../../core/services/session_service.dart';
+import '../../../../core/utils/error_message_helper.dart';
 import '../../../../core/widgets/dashboard_back_guard.dart';
 import '../../../../core/widgets/logout_dialog.dart';
 import '../../../../core/widgets/simple_charts.dart';
@@ -213,7 +214,11 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           );
           _isOffline = true;
         } else {
-          _overviewError = '$e';
+          _overviewError = ErrorMessageHelper.friendly(
+            e,
+            networkMessage: 'Tidak ada koneksi internet. Tarik layar ke bawah untuk memuat ulang.',
+            fallback: 'Gagal memuat data akademik. Silakan coba lagi.',
+          );
         }
       });
     }
@@ -1752,7 +1757,14 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                           messenger.showSnackBar(
                             SnackBar(
                               backgroundColor: AppColors.badgeRed,
-                              content: Text('Gagal memproses presensi: $e'),
+                              content: Text(
+                                ErrorMessageHelper.friendly(
+                                  e,
+                                  networkMessage:
+                                      'Tidak ada koneksi internet. Presensi gagal diproses.',
+                                  fallback: 'Gagal memproses presensi. Silakan coba lagi.',
+                                ),
+                              ),
                             ),
                           );
                         }

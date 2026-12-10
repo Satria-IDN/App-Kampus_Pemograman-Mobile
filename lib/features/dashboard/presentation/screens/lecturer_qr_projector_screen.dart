@@ -8,6 +8,7 @@ import '../../../../core/constants/session_types.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/services/qr_token_service.dart';
 import '../../../../core/services/class_session_service.dart';
+import '../../../../core/utils/error_message_helper.dart';
 import '../../../session_roster/data/repositories/session_roster_repository_impl.dart';
 import '../../../session_roster/domain/entities/session_roster.dart';
 import '../../../session_roster/domain/usecases/get_session_roster.dart';
@@ -168,7 +169,16 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: AppColors.badgeRed, content: Text('Gagal mengakhiri sesi: $e')),
+        SnackBar(
+          backgroundColor: AppColors.badgeRed,
+          content: Text(
+            ErrorMessageHelper.friendly(
+              e,
+              networkMessage: 'Tidak ada koneksi internet. Gagal mengakhiri sesi.',
+              fallback: 'Gagal mengakhiri sesi. Silakan coba lagi.',
+            ),
+          ),
+        ),
       );
     }
   }

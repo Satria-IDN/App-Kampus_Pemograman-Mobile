@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/services/geofence_service.dart';
 import '../../../../core/services/local_notification_service.dart';
 import '../../../../core/services/session_service.dart';
+import '../../../../core/utils/error_message_helper.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/dashboard_back_guard.dart';
 import '../../../../core/widgets/logout_dialog.dart';
@@ -234,7 +235,13 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
     } catch (e) {
       if (!mounted) return;
       Navigator.pop(context);
-      _showMessage('$e');
+      _showMessage(
+        ErrorMessageHelper.friendly(
+          e,
+          networkMessage: 'Tidak ada koneksi internet. Gagal membuka sesi.',
+          fallback: 'Gagal membuka sesi. Silakan coba lagi.',
+        ),
+      );
     }
   }
 
@@ -372,7 +379,11 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
       if (!mounted) return;
       setState(() {
         _isLoadingOverview = false;
-        _overviewError = '$e';
+        _overviewError = ErrorMessageHelper.friendly(
+          e,
+          networkMessage: 'Tidak ada koneksi internet. Tarik layar ke bawah untuk memuat ulang.',
+          fallback: 'Gagal memuat data dosen. Silakan coba lagi.',
+        );
       });
     }
   }

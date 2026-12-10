@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/services/offline_cache_service.dart';
 import '../../../../core/services/session_service.dart';
+import '../../../../core/utils/error_message_helper.dart';
 import '../../data/models/user_model.dart';
 import 'role_router.dart';
 
@@ -97,20 +98,16 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      final err = e.toString().toLowerCase();
-      final isNetworkError = err.contains('socketexception') ||
-          err.contains('failed host lookup') ||
-          err.contains('clientexception') ||
-          err.contains('network is unreachable') ||
-          err.contains('connection refused') ||
-          err.contains('timeout');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppColors.badgeRed,
           content: Text(
-            isNetworkError
-                ? 'Tidak ada koneksi internet. Login memerlukan koneksi internet untuk verifikasi akun.'
-                : 'Gagal melakukan otentikasi. Silakan coba lagi.',
+            ErrorMessageHelper.friendly(
+              e,
+              networkMessage:
+                  'Tidak ada koneksi internet. Login memerlukan koneksi internet untuk verifikasi akun.',
+              fallback: 'Gagal melakukan otentikasi. Silakan coba lagi.',
+            ),
           ),
         ),
       );

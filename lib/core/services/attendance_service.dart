@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/session_types.dart';
+import '../utils/error_message_helper.dart';
 
 class AttendanceService {
   static const String krsUnlockedErrorMessage =
@@ -109,12 +110,19 @@ class AttendanceService {
     } on PostgrestException catch (e) {
       return {
         'success': false,
-        'message': e.message,
+        'message': ErrorMessageHelper.friendly(
+          e,
+          fallback: 'Gagal mencatat presensi. Silakan coba lagi.',
+        ),
       };
     } catch (e) {
       return {
         'success': false,
-        'message': 'Terjadi kendala koneksi: $e',
+        'message': ErrorMessageHelper.friendly(
+          e,
+          networkMessage: 'Tidak ada koneksi internet. Presensi gagal dikirim.',
+          fallback: 'Terjadi kendala saat mengirim presensi. Silakan coba lagi.',
+        ),
       };
     }
   }
@@ -167,12 +175,19 @@ class AttendanceService {
     } on PostgrestException catch (e) {
       return {
         'success': false,
-        'message': e.message,
+        'message': ErrorMessageHelper.friendly(
+          e,
+          fallback: 'Gagal mencatat presensi. Silakan coba lagi.',
+        ),
       };
     } catch (e) {
       return {
         'success': false,
-        'message': 'Terjadi kendala koneksi: $e',
+        'message': ErrorMessageHelper.friendly(
+          e,
+          networkMessage: 'Tidak ada koneksi internet. Presensi gagal dikirim.',
+          fallback: 'Terjadi kendala saat mengirim presensi. Silakan coba lagi.',
+        ),
       };
     }
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/services/session_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/error_message_helper.dart';
 import '../../../../core/widgets/dashboard_back_guard.dart';
 import '../../../../core/widgets/logout_dialog.dart';
 import '../../../auth/data/models/user_model.dart';
@@ -674,7 +675,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             content: Text(
               '$e'.contains('krs_locked')
                   ? 'Jalankan SQL supabase/krs_lock.sql di Supabase terlebih dahulu.'
-                  : 'Gagal memperbarui kunci KRS: $e',
+                  : ErrorMessageHelper.friendly(
+                      e,
+                      fallback: 'Gagal memperbarui kunci KRS. Silakan coba lagi.',
+                    ),
             ),
           ),
         );
@@ -756,7 +760,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       setDialogState(() => isSubmitting = false);
                       if (dialogCtx.mounted) {
                         ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                          SnackBar(backgroundColor: AppColors.badgeRed, content: Text('Gagal reset sandi: $e')),
+                          SnackBar(
+                            backgroundColor: AppColors.badgeRed,
+                            content: Text(
+                              ErrorMessageHelper.friendly(
+                                e,
+                                fallback: 'Gagal mereset kata sandi. Silakan coba lagi.',
+                              ),
+                            ),
+                          ),
                         );
                       }
                     }
@@ -802,7 +814,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 if (ctx.mounted) Navigator.pop(ctx);
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(backgroundColor: AppColors.badgeRed, content: Text('Gagal menghapus: $e')),
+                    SnackBar(
+                      backgroundColor: AppColors.badgeRed,
+                      content: Text(
+                        ErrorMessageHelper.friendly(
+                          e,
+                          fallback: 'Gagal menghapus akun. Silakan coba lagi.',
+                        ),
+                      ),
+                    ),
                   );
                 }
               }
@@ -984,7 +1004,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       setDialogState(() => isSubmitting = false);
                       if (dialogCtx.mounted) {
                         ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                          SnackBar(backgroundColor: AppColors.badgeRed, content: Text('Gagal: $err')),
+                          SnackBar(
+                            backgroundColor: AppColors.badgeRed,
+                            content: Text(
+                              ErrorMessageHelper.friendly(
+                                err,
+                                duplicateMessage:
+                                    'NIM / NIDN / ID tersebut sudah terdaftar. Gunakan ID lain.',
+                                fallback: 'Gagal menambahkan akun. Silakan coba lagi.',
+                              ),
+                            ),
+                          ),
                         );
                       }
                     }

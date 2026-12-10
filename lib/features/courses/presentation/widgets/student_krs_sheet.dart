@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/error_message_helper.dart';
 import '../../data/repositories/course_repository_impl.dart';
 import '../../domain/entities/course_admin_entities.dart';
 import '../../domain/services/krs_helper.dart';
@@ -58,7 +59,11 @@ class _StudentKrsSheetState extends State<StudentKrsSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = '$e';
+        _error = ErrorMessageHelper.friendly(
+          e,
+          networkMessage: 'Tidak ada koneksi internet. Gagal memuat data KRS.',
+          fallback: 'Gagal memuat data KRS. Silakan coba lagi.',
+        );
         _loading = false;
       });
     }
@@ -185,7 +190,11 @@ class _StudentKrsSheetState extends State<StudentKrsSheet> {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = '$e';
+        _error = ErrorMessageHelper.friendly(
+          e,
+          networkMessage: 'Tidak ada koneksi internet. Gagal menyimpan KRS.',
+          fallback: 'Gagal menyimpan KRS. Silakan coba lagi.',
+        );
       });
     }
   }

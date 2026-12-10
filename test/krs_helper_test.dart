@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tugas_akhir/core/services/attendance_service.dart';
+import 'package:tugas_akhir/core/utils/error_message_helper.dart';
 import 'package:tugas_akhir/features/courses/domain/entities/course_admin_entities.dart';
 import 'package:tugas_akhir/features/courses/domain/services/krs_helper.dart';
 
@@ -74,6 +76,25 @@ void main() {
       expect(
         AttendanceService.isClassAttendanceAllowed(sessionType: 'kuliah_tamu', krsLocked: false),
         isTrue,
+      );
+    });
+
+    test('ErrorMessageHelper menyembunyikan error teknis jaringan & duplikat ID', () {
+      final netMsg = ErrorMessageHelper.friendly(
+        Exception("ClientException with SocketException: Failed host lookup: 'x.supabase.co'"),
+      );
+      expect(netMsg.toLowerCase(), contains('tidak ada koneksi internet'));
+      expect(netMsg, isNot(contains('supabase.co')));
+
+      final dupMsg = ErrorMessageHelper.friendly(
+        const PostgrestException(message: 'duplicate key value', code: '23505'),
+        duplicateMessage: 'NIM sudah terdaftar.',
+      );
+      expect(dupMsg, 'NIM sudah terdaftar.');
+
+      expect(
+        ErrorMessageHelper.friendly('Pilih minimal 1 mata kuliah.'),
+        'Pilih minimal 1 mata kuliah.',
       );
     });
   });
