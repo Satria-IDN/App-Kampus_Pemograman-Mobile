@@ -247,10 +247,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   // ==========================================
-  // MODAL KELOLA AKUN TERPADU & AMAN (ROLE FILTER)
+  // MODAL KELOLA AKUN TERPADU & AMAN (ROLE FILTER + PENCARIAN)
   // ==========================================
   Future<void> _showKelolaAkunSheet() {
     String selectedFilter = 'semua'; // 'semua', 'mahasiswa', 'dosen', 'admin'
+    final searchCtrl = TextEditingController();
+    String searchQuery = '';
 
     return showModalBottomSheet<void>(
       context: context,
@@ -259,14 +261,26 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
+            final q = searchQuery.trim().toLowerCase();
             final filteredUsers = _userProfiles.where((u) {
-              if (selectedFilter == 'semua') return true;
-              return (u['role']?.toString().toLowerCase()) == selectedFilter;
+              if (selectedFilter != 'semua' &&
+                  (u['role']?.toString().toLowerCase()) != selectedFilter) {
+                return false;
+              }
+              if (q.isEmpty) return true;
+              final name = (u['name'] ?? '').toString().toLowerCase();
+              final id = (u['identifier_id'] ?? '').toString().toLowerCase();
+              return name.contains(q) || id.contains(q);
             }).toList();
 
             return Container(
               height: MediaQuery.of(context).size.height * 0.88,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                16 + MediaQuery.of(ctx).viewInsets.bottom,
+              ),
               decoration: const BoxDecoration(
                 color: Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -324,24 +338,78 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
 
-                  // Tab Filter Segmented
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _buildFilterPill('Semua', 'semua', selectedFilter, () => setSheetState(() => selectedFilter = 'semua')),
-                        const SizedBox(width: 8),
-                        _buildFilterPill('Mahasiswa', 'mahasiswa', selectedFilter, () => setSheetState(() => selectedFilter = 'mahasiswa')),
-                        const SizedBox(width: 8),
-                        _buildFilterPill('Dosen', 'dosen', selectedFilter, () => setSheetState(() => selectedFilter = 'dosen')),
-                        const SizedBox(width: 8),
-                        _buildFilterPill('Admin', 'admin', selectedFilter, () => setSheetState(() => selectedFilter = 'admin')),
-                      ],
+                  // Kolom Pencarian Nama / NIM / NIDN / Admin ID
+                  TextField(
+                    controller: searchCtrl,
+                    onChanged: (val) => setSheetState(() => searchQuery = val),
+                    style: const TextStyle(fontSize: 13),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama, NIM, NIDN, atau ID Admin...',
+                      hintStyle: const TextStyle(fontSize: 12, color: AppColors.textGrey),
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18, color: AppColors.textGrey),
+                      suffixIcon: searchQuery.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Bersihkan pencarian',
+                              icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textGrey),
+                              onPressed: () {
+                                searchCtrl.clear();
+                                setSheetState(() => searchQuery = '');
+                              },
+                            )
+                          : null,
+                      isDense: true,
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.primary, width: 1.4),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
+
+                  // Tab Filter Segmented + Jumlah Hasil
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _buildFilterPill('Semua', 'semua', selectedFilter, () => setSheetState(() => selectedFilter = 'semua')),
+                              const SizedBox(width: 8),
+                              _buildFilterPill('Mahasiswa', 'mahasiswa', selectedFilter, () => setSheetState(() => selectedFilter = 'mahasiswa')),
+                              const SizedBox(width: 8),
+                              _buildFilterPill('Dosen', 'dosen', selectedFilter, () => setSheetState(() => selectedFilter = 'dosen')),
+                              const SizedBox(width: 8),
+                              _buildFilterPill('Admin', 'admin', selectedFilter, () => setSheetState(() => selectedFilter = 'admin')),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${filteredUsers.length} akun',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textGrey,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
 
                   // Daftar Kartu Pengguna
                   Expanded(
@@ -351,10 +419,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         ? Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
-                          Icon(Icons.person_search_rounded, size: 44, color: AppColors.textGrey),
-                          SizedBox(height: 8),
-                          Text('Tidak ada pengguna pada kategori ini', style: TextStyle(color: AppColors.textGrey, fontSize: 13)),
+                        children: [
+                          const Icon(Icons.person_search_rounded, size: 44, color: AppColors.textGrey),
+                          const SizedBox(height: 8),
+                          Text(
+                            q.isEmpty
+                                ? 'Tidak ada pengguna pada kategori ini'
+                                : 'Akun dengan kata kunci "$searchQuery" tidak ditemukan',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: AppColors.textGrey, fontSize: 13),
+                          ),
                         ],
                       ),
                     )
@@ -537,7 +611,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           },
         );
       },
-    );
+    ).whenComplete(searchCtrl.dispose);
   }
 
   // Widget Tombol Filter Pill
