@@ -97,10 +97,21 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } catch (e) {
       if (!mounted) return;
+      final err = e.toString().toLowerCase();
+      final isNetworkError = err.contains('socketexception') ||
+          err.contains('failed host lookup') ||
+          err.contains('clientexception') ||
+          err.contains('network is unreachable') ||
+          err.contains('connection refused') ||
+          err.contains('timeout');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppColors.badgeRed,
-          content: Text('Terjadi kesalahan otentikasi: $e'),
+          content: Text(
+            isNetworkError
+                ? 'Tidak ada koneksi internet. Login memerlukan koneksi internet untuk verifikasi akun.'
+                : 'Gagal melakukan otentikasi. Silakan coba lagi.',
+          ),
         ),
       );
     } finally {
