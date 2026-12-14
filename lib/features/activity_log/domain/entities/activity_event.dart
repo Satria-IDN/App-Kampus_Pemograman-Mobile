@@ -1,4 +1,4 @@
-enum ActivityKind { sessionOpened, sessionClosed, roomAdded }
+enum ActivityKind { sessionOpened, sessionClosed, roomAdded, manualAttendance }
 
 /// Satu kejadian pada log aktivitas sistem (diturunkan dari data nyata).
 class ActivityEvent {

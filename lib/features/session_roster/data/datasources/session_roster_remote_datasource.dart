@@ -22,12 +22,29 @@ class SessionRosterRemoteDataSource {
     return List<Map<String, dynamic>>.from(rows);
   }
 
-  /// Seluruh presensi pada sesi ini.
+  /// Seluruh presensi pada sesi ini (beserta penanda manual bila tersedia).
   Future<List<Map<String, dynamic>>> fetchAttendance(String sessionId) async {
-    final rows = await _db
-        .from('attendance_logs')
-        .select('student_id, status, scanned_at, verified_distance, profiles(name, identifier_id)')
-        .eq('session_id', sessionId);
-    return List<Map<String, dynamic>>.from(rows);
+    try {
+      final rows = await _db
+          .from('attendance_logs')
+          .select(
+            'student_id, status, scanned_at, verified_distance, '
+            'verification_method, manual_reason, profiles(name, identifier_id)',
+          )
+          .eq('session_id', sessionId);
+      return List<Map<String, dynamic>>.from(rows);
+    } on PostgrestException catch (e) {
+      final msg = e.message.toLowerCase();
+      if (e.code == '42703' ||
+          msg.contains('verification_method') ||
+          msg.contains('manual_reason')) {
+        final rows = await _db
+            .from('attendance_logs')
+            .select('student_id, status, scanned_at, verified_distance, profiles(name, identifier_id)')
+            .eq('session_id', sessionId);
+        return List<Map<String, dynamic>>.from(rows);
+      }
+      rethrow;
+    }
   }
 }

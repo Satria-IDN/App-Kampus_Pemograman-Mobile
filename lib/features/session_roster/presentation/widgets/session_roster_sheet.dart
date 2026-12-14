@@ -158,8 +158,8 @@ class _SessionRosterSheetState extends State<SessionRosterSheet> {
     Color color;
     String label;
     if (e.isPresent) {
-      color = AppColors.badgeGreen;
-      label = 'Hadir';
+      color = e.isManual ? AppColors.badgeOrange : AppColors.badgeGreen;
+      label = e.isManual ? 'Hadir (Manual)' : 'Hadir';
     } else if (e.status == 'izin') {
       color = AppColors.badgeOrange;
       label = 'Izin';
@@ -176,6 +176,9 @@ class _SessionRosterSheetState extends State<SessionRosterSheet> {
 
     final parts = <String>['NIM ${e.nim}'];
     if (e.isPresent && e.scannedAt != null) parts.add('pukul ${_time(e.scannedAt)}');
+    if (e.isPresent && e.isManual && (e.manualReason ?? '').trim().isNotEmpty) {
+      parts.add(e.manualReason!.trim());
+    }
     if (!e.enrolled) parts.add('bukan peserta KRS');
 
     return Container(

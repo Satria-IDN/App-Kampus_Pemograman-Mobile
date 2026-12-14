@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../../core/services/background_sync.dart';
+import '../../../../core/services/device_identity_service.dart';
 import '../../../../core/services/local_notification_service.dart';
 import '../../../../core/services/offline_cache_service.dart';
 import '../../../../core/services/session_service.dart';
@@ -1710,6 +1711,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                           final lat = geoResult?.latitude;
                           final lng = geoResult?.longitude;
                           final isMocked = geoResult?.isMocked ?? false;
+                          final deviceHash = await DeviceIdentityService.getDeviceHash();
                           if (isSecure && (!requireGeofence || (lat != null && lng != null))) {
                             response = await AttendanceService.submitSecureAttendance(
                               sessionId: sessionId,
@@ -1720,6 +1722,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                               longitude: lng,
                               isMocked: isMocked,
                               sessionType: sessionType,
+                              deviceHash: deviceHash,
                             );
                           } else {
                             response = await AttendanceService.submitAttendance(
@@ -1728,6 +1731,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                               distance: geoResult?.distanceInMeters ?? 0,
                               isMocked: isMocked,
                               sessionType: sessionType,
+                              deviceHash: deviceHash,
                             );
                           }
 

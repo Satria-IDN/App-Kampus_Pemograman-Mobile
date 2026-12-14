@@ -8,6 +8,8 @@ class RosterEntry {
   final DateTime? scannedAt;
   final double? distance;
   final bool enrolled; // false = hadir tetapi tidak terdaftar di KRS matkul ini
+  final String verificationMethod; // qr_dual_guard | qr_event_free | manual
+  final String? manualReason;
 
   const RosterEntry({
     required this.studentId,
@@ -17,11 +19,14 @@ class RosterEntry {
     this.scannedAt,
     this.distance,
     this.enrolled = true,
+    this.verificationMethod = 'qr_dual_guard',
+    this.manualReason,
   });
 
   bool get isPresent => status == 'hadir';
   bool get isExcused => status == 'izin' || status == 'sakit';
   bool get isAbsent => status == 'belum' || status == 'alpa';
+  bool get isManual => verificationMethod == 'manual';
 }
 
 /// Daftar kehadiran lengkap satu sesi.

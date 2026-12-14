@@ -13,9 +13,11 @@ class ActivityLogRepositoryImpl implements ActivityLogRepository {
     final results = await Future.wait([
       _remote.fetchSessions(),
       _remote.fetchRooms(),
+      _remote.fetchManualAttendances(),
     ]);
     final sessions = results[0];
     final rooms = results[1];
+    final manualAttendances = results[2];
 
     final events = <ActivityEvent>[];
 
@@ -51,6 +53,26 @@ class ActivityLogRepositoryImpl implements ActivityLogRepository {
         title: 'Ruangan Ditambahkan',
         detail: (r['room_name'] ?? '-').toString(),
         time: _parse(r['created_at']),
+      ));
+    }
+
+    for (final m in manualAttendances) {
+      final student = m['profiles'];
+      final studentName =
+          student is Map<String, dynamic> ? (student['name'] ?? 'Mahasiswa').toString() : 'Mahasiswa';
+      final studentNim =
+          student is Map<String, dynamic> ? (student['identifier_id'] ?? '-').toString() : '-';
+      final session = m['class_sessions'];
+      final courseName =
+          session is Map<String, dynamic> ? (session['course_name'] ?? '-').toString() : '-';
+      final recorderName = (m['recorder_name'] ?? 'Dosen').toString();
+      final reason = (m['manual_reason'] ?? '-').toString().trim();
+
+      events.add(ActivityEvent(
+        kind: ActivityKind.manualAttendance,
+        title: 'Presensi Manual (Dosen)',
+        detail: '$studentName ($studentNim) • $courseName • Alasan: $reason • oleh $recorderName',
+        time: _parse(m['scanned_at']),
       ));
     }
 

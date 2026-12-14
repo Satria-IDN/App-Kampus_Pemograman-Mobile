@@ -66,6 +66,8 @@ class _ActivityLogPanelState extends State<ActivityLogPanel> {
         return AppColors.badgeGreen;
       case ActivityKind.roomAdded:
         return AppColors.badgeOrange;
+      case ActivityKind.manualAttendance:
+        return const Color(0xFF7C3AED);
     }
   }
 
@@ -114,7 +116,7 @@ class _ActivityLogPanelState extends State<ActivityLogPanel> {
           children: [
             const Expanded(
               child: Text(
-                'Catatan sesi presensi dan perubahan ruangan',
+                'Catatan sesi presensi, perubahan ruangan, dan presensi manual dosen',
                 style: TextStyle(fontSize: 12, color: AppColors.textGrey),
               ),
             ),

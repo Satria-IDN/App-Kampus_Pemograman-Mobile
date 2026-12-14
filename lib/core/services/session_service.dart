@@ -48,6 +48,11 @@ class SessionService {
   }
 
   static Future<void> clearSession() async {
-    await _storage.deleteAll();
+    // Hapus hanya kunci sesi login agar fallback device_id tetap persisten setelah logout.
+    await _storage.delete(key: _keyToken);
+    await _storage.delete(key: _keyUserId);
+    await _storage.delete(key: _keyRole);
+    await _storage.delete(key: _keyName);
+    await _storage.delete(key: _keyLoginAt);
   }
 }

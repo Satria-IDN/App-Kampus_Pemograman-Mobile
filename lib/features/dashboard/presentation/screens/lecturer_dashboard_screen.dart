@@ -230,6 +230,7 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
             sessionType: resolvedType,
             parentCourseName: resolvedType == 'reguler' ? null : course.name,
             requireGeofence: resolvedGeo,
+            lecturerId: widget.user?.id,
           ),
         ),
       );
@@ -655,6 +656,7 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
           sessionType: s.sessionType,
           parentCourseName: s.isEvent ? s.courseName : null,
           requireGeofence: !isFreeLocation,
+          lecturerId: widget.user?.id,
         ),
       ),
     );

@@ -75,6 +75,10 @@ class SessionRosterRepositoryImpl implements SessionRosterRepository {
         status: status,
         scannedAt: log == null ? null : _parse(log['scanned_at']),
         distance: log == null ? null : (log['verified_distance'] as num?)?.toDouble(),
+        verificationMethod: log == null
+            ? 'qr_dual_guard'
+            : (log['verification_method']?.toString() ?? 'qr_dual_guard'),
+        manualReason: log?['manual_reason']?.toString(),
       ));
     }
 
@@ -91,6 +95,8 @@ class SessionRosterRepositoryImpl implements SessionRosterRepository {
         scannedAt: _parse(a['scanned_at']),
         distance: (a['verified_distance'] as num?)?.toDouble(),
         enrolled: false,
+        verificationMethod: a['verification_method']?.toString() ?? 'qr_dual_guard',
+        manualReason: a['manual_reason']?.toString(),
       ));
     }
 

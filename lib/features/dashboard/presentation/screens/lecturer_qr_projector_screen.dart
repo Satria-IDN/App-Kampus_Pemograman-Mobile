@@ -6,8 +6,10 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/constants/session_types.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/services/attendance_service.dart';
 import '../../../../core/services/qr_token_service.dart';
 import '../../../../core/services/class_session_service.dart';
+import '../../../../core/services/session_service.dart';
 import '../../../../core/utils/error_message_helper.dart';
 import '../../../session_roster/data/repositories/session_roster_repository_impl.dart';
 import '../../../session_roster/domain/entities/session_roster.dart';
@@ -25,6 +27,7 @@ class LecturerQrProjectorScreen extends StatefulWidget {
   final String sessionType; // reguler | workshop | kuliah_tamu
   final String? parentCourseName; // nama mata kuliah induk bila ini adalah event
   final bool requireGeofence;
+  final String? lecturerId;
 
   const LecturerQrProjectorScreen({
     super.key,
@@ -34,6 +37,7 @@ class LecturerQrProjectorScreen extends StatefulWidget {
     this.sessionType = 'reguler',
     this.parentCourseName,
     this.requireGeofence = true,
+    this.lecturerId,
   });
 
   @override
@@ -226,15 +230,34 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
   // 1. Ambil data mahasiswa yang sudah hadir sebelum proyektor dibuka
   Future<void> _fetchExistingAttendance() async {
     try {
-      final data = await _supabase
-          .from('attendance_logs')
-          .select('id, verified_distance, scanned_at, profiles(id, name, identifier_id)')
-          .eq('session_id', widget.sessionId)
-          .order('scanned_at', ascending: false);
+      dynamic data;
+      try {
+        data = await _supabase
+            .from('attendance_logs')
+            .select(
+              'id, verified_distance, scanned_at, verification_method, manual_reason, '
+              'profiles(id, name, identifier_id)',
+            )
+            .eq('session_id', widget.sessionId)
+            .order('scanned_at', ascending: false);
+      } on PostgrestException catch (e) {
+        final msg = e.message.toLowerCase();
+        if (e.code == '42703' ||
+            msg.contains('verification_method') ||
+            msg.contains('manual_reason')) {
+          data = await _supabase
+              .from('attendance_logs')
+              .select('id, verified_distance, scanned_at, profiles(id, name, identifier_id)')
+              .eq('session_id', widget.sessionId)
+              .order('scanned_at', ascending: false);
+        } else {
+          rethrow;
+        }
+      }
 
       if (mounted) {
         setState(() {
-          _attendees = List<Map<String, dynamic>>.from(data);
+          _attendees = List<Map<String, dynamic>>.from(data as List);
           _isLoadingInitialData = false;
         });
       }
@@ -305,12 +328,19 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
 
         if (!mounted) return;
         setState(() {
-          _attendees.insert(0, {
-            'id': newRecord['id'],
-            'verified_distance': newRecord['verified_distance'],
-            'scanned_at': newRecord['scanned_at'],
-            'profiles': studentProfile ?? {'name': 'Mahasiswa', 'identifier_id': '-'},
-          });
+          final newId = newRecord['id'];
+          final alreadyListed =
+              newId != null && _attendees.any((a) => a['id'] == newId);
+          if (!alreadyListed) {
+            _attendees.insert(0, {
+              'id': newRecord['id'],
+              'verified_distance': newRecord['verified_distance'],
+              'scanned_at': newRecord['scanned_at'],
+              'verification_method': newRecord['verification_method'],
+              'manual_reason': newRecord['manual_reason'],
+              'profiles': studentProfile ?? {'name': 'Mahasiswa', 'identifier_id': '-'},
+            });
+          }
         });
       },
     )
@@ -617,9 +647,13 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
         final profile = item['profiles'] as Map<String, dynamic>?;
         final name = profile?['name'] ?? 'Mahasiswa';
         final nim = profile?['identifier_id'] ?? '-';
+        final isManual = item['verification_method']?.toString() == 'manual';
+        final manualReason = (item['manual_reason'] ?? '').toString().trim();
         final dist = item['verified_distance'] != null
             ? '${(item['verified_distance'] as num).toStringAsFixed(1)}m'
             : 'Terverifikasi';
+        final badgeColor = isManual ? AppColors.badgeOrange : AppColors.badgeGreen;
+        final badgeText = isManual ? 'Manual' : dist;
 
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -632,8 +666,12 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
             children: [
               CircleAvatar(
                 radius: 16,
-                backgroundColor: AppColors.badgeGreen.withValues(alpha: 0.15),
-                child: const Icon(Icons.check_rounded, color: AppColors.badgeGreen, size: 18),
+                backgroundColor: badgeColor.withValues(alpha: 0.15),
+                child: Icon(
+                  isManual ? Icons.how_to_reg_rounded : Icons.check_rounded,
+                  color: badgeColor,
+                  size: 18,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -656,6 +694,13 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
                     ),
+                    if (isManual && manualReason.isNotEmpty)
+                      Text(
+                        'Alasan: $manualReason',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.badgeOrange, fontSize: 10.5),
+                      ),
                   ],
                 ),
               ),
@@ -666,9 +711,9 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  dist,
-                  style: const TextStyle(
-                    color: AppColors.badgeGreen,
+                  badgeText,
+                  style: TextStyle(
+                    color: badgeColor,
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
                   ),
@@ -764,11 +809,73 @@ class _LecturerQrProjectorScreenState extends State<LecturerQrProjectorScreen> {
                   style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold),
                 ),
               ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 32),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                onPressed: () => _promptManualAttendance(e),
+                icon: const Icon(Icons.how_to_reg_rounded, size: 14, color: Colors.white),
+                label: const Text(
+                  'Hadir',
+                  style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                ),
+              ),
             ],
           ),
         );
       },
     );
+  }
+
+  Future<void> _promptManualAttendance(RosterEntry entry) async {
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => _ManualAttendanceDialog(entry: entry),
+    );
+    if (reason == null || !mounted) return;
+
+    final lecturerId = widget.lecturerId ?? (await SessionService.getSession())['userId'];
+    if (lecturerId == null || lecturerId.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.badgeRed,
+          content: Text('Identitas dosen tidak valid. Silakan login ulang.'),
+        ),
+      );
+      return;
+    }
+
+    final result = await AttendanceService.submitManualAttendance(
+      sessionId: widget.sessionId,
+      studentId: entry.studentId,
+      lecturerId: lecturerId,
+      reason: reason,
+    );
+    if (!mounted) return;
+
+    if (result['success'] == true) {
+      await Future.wait([_fetchExistingAttendance(), _loadRoster()]);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.badgeGreen,
+          content: Text('${entry.name} dicatat hadir (Manual) & masuk Log Audit.'),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.badgeRed,
+          content: Text(result['message']?.toString() ?? 'Gagal mencatat presensi manual.'),
+        ),
+      );
+    }
   }
 }
 
@@ -883,6 +990,148 @@ class _EndSessionDialogState extends State<_EndSessionDialog> {
           ),
           onPressed: _submitEnd,
           child: const Text('Akhiri Sesi', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dialog alasan wajib untuk Presensi Manual Ter-audit oleh dosen di kelas.
+class _ManualAttendanceDialog extends StatefulWidget {
+  final RosterEntry entry;
+
+  const _ManualAttendanceDialog({required this.entry});
+
+  @override
+  State<_ManualAttendanceDialog> createState() => _ManualAttendanceDialogState();
+}
+
+class _ManualAttendanceDialogState extends State<_ManualAttendanceDialog> {
+  static const List<String> _presets = [
+    'HP mati / habis baterai',
+    'Lupa bawa HP',
+    'Kamera / GPS bermasalah',
+  ];
+
+  final TextEditingController _reasonCtrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _reasonCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final err = AttendanceService.validateManualReason(_reasonCtrl.text);
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    Navigator.pop(context, _reasonCtrl.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: const Row(
+        children: [
+          Icon(Icons.how_to_reg_rounded, color: AppColors.primary, size: 22),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Catat Hadir Manual',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${widget.entry.name} (${widget.entry.nim})',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textDark,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Presensi manual akan ditandai sebagai Manual dan dicatat di Log Audit Admin.',
+              style: TextStyle(fontSize: 11.5, color: AppColors.badgeOrange, height: 1.35),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Pilih cepat alasan (atau ketik di bawah):',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textGrey),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final p in _presets)
+                  ActionChip(
+                    label: Text(p, style: const TextStyle(fontSize: 11)),
+                    onPressed: () {
+                      setState(() {
+                        _reasonCtrl.text = p;
+                        _error = null;
+                      });
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _reasonCtrl,
+              maxLength: 150,
+              maxLines: 2,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Alasan presensi manual (Wajib)',
+                hintText: 'Contoh: Hadir di kelas, HP mati total',
+                hintStyle: const TextStyle(fontSize: 12),
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 4),
+              Text(_error!, style: const TextStyle(fontSize: 11, color: AppColors.badgeRed)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal', style: TextStyle(color: AppColors.textGrey)),
+        ),
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            elevation: 0,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          onPressed: _submit,
+          icon: const Icon(Icons.check_rounded, size: 16, color: Colors.white),
+          label: const Text(
+            'Catat Hadir',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
         ),
       ],
     );
