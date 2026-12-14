@@ -15,6 +15,20 @@ Aplikasi mobile akademik & presensi cerdas berbasis **Android (Flutter + Supabas
 
 ---
 
+## Download APK Release (Android)
+
+> **[Unduh CampusPulse-release.apk (80,5 MB)](https://github.com/Satria-IDN/App-Kampus_Pemograman-Mobile/raw/main/releases/CampusPulse-release.apk)**  
+> Lokasi di repository: [`releases/CampusPulse-release.apk`](releases/CampusPulse-release.apk) • Minimum Android 8.0 (API 26)
+
+### Akun Demo Pengujian (3 Peran)
+| Peran | ID Identitas | Kata Sandi |
+|---|---|---|
+| **Mahasiswa** | `20240801048` | `mhs` |
+| **Dosen** | `8041` | `dosen` |
+| **Admin** | `ADM001` | `admin` |
+
+---
+
 ## Getting Started
 
 ### Pertama Kali Clone
@@ -153,37 +167,63 @@ Proyek terdiri dari **99 file kode inti** (`82` file Dart di `lib/`, `5` file uj
 ### 3.1 Autentikasi & Pemisahan Peran
 - Login memakai NIM/NIDN/Admin ID dengan verifikasi hash *bcrypt* di server (wajib online saat login pertama; menampilkan pesan ramah bila offline via `ErrorMessageHelper`).
 - Auto-login tersimpan aman di `FlutterSecureStorage` selama **30 hari**, dialog konfirmasi saat logout, serta **Mode Luring (`FR-14`)** untuk melihat profil & jadwal saat offline setelah login tersimpan.
-- **`[SISIPKAN GAMBAR 3.1: Layar Login CampusPulse]`**
+
+<table>
+  <tr>
+    <td align="center"><b>Gambar 3.1 — Layar Login CampusPulse</b><br/><img src="docs/screenshots/00_login.png" width="240" alt="Layar Login CampusPulse"/></td>
+  </tr>
+</table>
 
 ### 3.2 Fitur Admin (Master Data, Bulk KRS, Kontrol Kunci KRS, & Pencarian Akun)
 - Pengelolaan titik GPS ruangan (`rooms`) beserta radius meter.
 - Pengelolaan akun kampus: tambah akun, filter peran (`Semua`, `Mahasiswa`, `Dosen`, `Admin`), **pencarian berdasarkan Nama / NIM / NIDN / ID Admin**, reset kata sandi, hapus akun, dan kunci/buka kunci KRS.
 - Pengelolaan mata kuliah, jadwal mingguan, dan **Bulk KRS** (cari nama/NIM, filter angkatan, tempel daftar NIM sekaligus, salin peserta dari matkul lain).
 - **Kontrol Kunci KRS** (kunci/buka kunci per mahasiswa maupun *Kunci Semua / Buka Semua*) dan pantau **Log Audit**.
-- **`[SISIPKAN GAMBAR 3.2: Admin Panel — Tab Matkul & Tombol Kunci KRS]`**
-- **`[SISIPKAN GAMBAR 3.3: Admin — Sheet Bulk KRS (Cari, Angkatan, Tempel NIM, Salin Matkul)]`**
-- **`[SISIPKAN GAMBAR 3.4: Admin — Sheet Kontrol Kunci KRS Mahasiswa]`**
-- **`[SISIPKAN GAMBAR 3.5: Admin — Kelola Akun (Pencarian & Filter Peran) / Titik GPS Ruangan]`**
+
+<table>
+  <tr>
+    <td align="center"><b>Gambar 3.2 — Admin Panel &amp; Titik GPS</b><br/><img src="docs/screenshots/09_admin_beranda_gps.png" width="220" alt="Admin Beranda &amp; GPS"/></td>
+    <td align="center"><b>Gambar 3.3 — Kelola &amp; Cari Akun</b><br/><img src="docs/screenshots/10_admin_kelola_akun.png" width="220" alt="Admin Kelola Akun"/></td>
+    <td align="center"><b>Gambar 3.4 — Tab Master Matkul</b><br/><img src="docs/screenshots/11_admin_matkul_krs.png" width="220" alt="Admin Matkul"/></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Gambar 3.5 — Bulk KRS Per Matkul</b><br/><img src="docs/screenshots/12_admin_bulk_krs.png" width="220" alt="Admin Bulk KRS"/></td>
+    <td align="center"><b>Gambar 3.6 — Kontrol Kunci KRS</b><br/><img src="docs/screenshots/13_admin_kunci_krs.png" width="220" alt="Admin Kontrol Kunci KRS"/></td>
+    <td></td>
+  </tr>
+</table>
 
 ### 3.3 Fitur Dosen (Sesi Reguler & Event, Proyektor QR, Penilaian & Excel)
 - Buka Sesi/Event 1 pintu: **Reguler** (wajib sesuai jadwal WIB & Dual-Guard GPS) vs **Workshop / Kuliah Tamu** (bebas jadwal, bisa pilih mode **Lokasi Ruangan** atau **Bebas Jarak**).
 - **Layar Proyektor QR:** QR berotasi tiap 30 detik (HMAC-SHA256), daftar Hadir & Belum Hadir update *realtime* (WebSocket), wajib isi **Jurnal/Materi Pertemuan** jika ada peserta hadir (jika 0 hadir ditutup tanpa dihitung pertemuan).
 - Verifikasi dispensasi izin/sakit (lihat foto bukti via *Signed URL* 10 menit), input bobot & nilai mahasiswa, grafik kehadiran/nilai, dan tombol **Ekspor Excel (`.xlsx`)**.
-- **`[SISIPKAN GAMBAR 3.6: Beranda Dosen & Sheet Buka Sesi / Event]`**
-- **`[SISIPKAN GAMBAR 3.7: Layar Proyektor QR Dinamis 30 Detik + Daftar Hadir Realtime]`**
-- **`[SISIPKAN GAMBAR 3.8: Layar Input Nilai Dosen & Tombol Ekspor Excel]`**
+
+<table>
+  <tr>
+    <td align="center"><b>Gambar 3.7 — Beranda Dosen</b><br/><img src="docs/screenshots/06_dosen_beranda.png" width="220" alt="Beranda Dosen"/></td>
+    <td align="center"><b>Gambar 3.8 — Proyektor QR 30 Detik</b><br/><img src="docs/screenshots/07_dosen_qr_proyektor.png" width="220" alt="Proyektor QR Dinamis"/></td>
+    <td align="center"><b>Gambar 3.9 — Input Nilai &amp; Excel</b><br/><img src="docs/screenshots/08_dosen_nilai_excel.png" width="220" alt="Input Nilai &amp; Excel Dosen"/></td>
+  </tr>
+</table>
 
 ### 3.4 Fitur Mahasiswa (KRS Mandiri Terkunci, Presensi Dual-Guard, & KHS Excel)
 - **KRS Mandiri Terkunci:** Mahasiswa memilih matkul (maks. 24 SKS, deteksi bentrok jadwal), lalu menekan **Simpan & Kunci KRS**. Setelah terkunci, mahasiswa tidak bisa mengubah sendiri sampai Admin membukanya.
 - **Prasyarat Presensi:** Jika KRS belum dikunci, muncul banner *"KRS Belum Dikunci"* dan presensi kelas reguler ditolak (event tetap bisa diikuti).
 - **Presensi Dual-Guard:** Kamera `mobile_scanner` + cek *Mock GPS* + jarak Haversine + verifikasi server (`record_attendance_secure`).
 - **Monitoring & KHS:** Kartu kuota alpa (batas 3×, warna merah jika ≥ 2), pengingat lokal (`15/30/60/120 menit`), ajukan izin/sakit, serta lihat KHS & **Ekspor Excel (`.xlsx`)**.
-- **`[SISIPKAN GAMBAR 3.9: Beranda Mahasiswa]`**
-- **`[SISIPKAN GAMBAR 3.10: Tab Jadwal & Tombol KRS Mandiri]`**
-- **`[SISIPKAN GAMBAR 3.11: Lembar KRS Mandiri (Status Terbuka / Terkunci)]`**
-- **`[SISIPKAN GAMBAR 3.12: Layar Dual-Guard Scanner Kamera]`**
-- **`[SISIPKAN GAMBAR 3.13: Tab Profil / KHS Mahasiswa & Tombol Ekspor Excel]`**
-- **`[SISIPKAN GAMBAR 3.14: Contoh Hasil File Excel (.xlsx) yang Dibuka di HP/Laptop]`** *(opsional)*
+
+<table>
+  <tr>
+    <td align="center"><b>Gambar 3.10 — Beranda Mahasiswa</b><br/><img src="docs/screenshots/01_mhs_beranda.png" width="220" alt="Beranda Mahasiswa"/></td>
+    <td align="center"><b>Gambar 3.11 — Tab Jadwal &amp; KRS</b><br/><img src="docs/screenshots/02_mhs_jadwal_krs.png" width="220" alt="Jadwal &amp; KRS Mandiri"/></td>
+    <td align="center"><b>Gambar 3.12 — KRS Terkunci</b><br/><img src="docs/screenshots/03_mhs_krs_terkunci.png" width="220" alt="KRS Mandiri Terkunci"/></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Gambar 3.13 — Dual-Guard Scanner</b><br/><img src="docs/screenshots/04_mhs_scanner.png" width="220" alt="Dual-Guard Scanner Kamera"/></td>
+    <td align="center"><b>Gambar 3.14 — Profil, KHS, &amp; Excel</b><br/><img src="docs/screenshots/05_mhs_profil_khs_excel.png" width="220" alt="Profil KHS &amp; Ekspor Excel"/></td>
+    <td></td>
+  </tr>
+</table>
 
 ---
 
@@ -244,12 +284,12 @@ Perangkat uji: **Samsung SM-S731B** (Android) menggunakan `app-release.apk`.
 | **7. Penilaian Berbobot & Ekspor Excel (`.xlsx`)** | Dosen atur bobot (Tugas, Kuis, UTS, UAS = 100%) dan input nilai; nilai akhir & huruf (`A`–`E`) dihitung otomatis oleh `GradeCalculator` dan tampil sinkron di Dosen & Mahasiswa. Keduanya bisa ekspor laporan `.xlsx` via `GradeExcelExporter` + `SharePlus`. | `grade_entities.dart`, `lecturer_grades_screen.dart`, `my_grades_section.dart`, `grade_excel_exporter.dart` |
 
 ### B. Checklist Screenshot untuk Laporan
-- [ ] Layar Login (dan pesan ramah saat offline)
-- [ ] Mahasiswa: Beranda, Tab Jadwal + KRS Mandiri, KRS Terkunci, Dual-Guard Scanner, Profil / KHS + tombol **Ekspor Excel**
-- [ ] Dosen: Beranda + sheet **Buka Sesi/Event**, **Proyektor QR**, & **Input Nilai + Ekspor Excel**
-- [ ] Admin: Tab **Matkul**, **Bulk KRS**, **Kontrol Kunci KRS**, & **Kelola Akun (dengan Pencarian)**
-- [ ] Contoh file `.xlsx` hasil ekspor dibuka di Excel / WPS / Google Sheets
-- [ ] Schema Visualizer (ERD 9 Tabel Supabase)
+- [x] Layar Login (`docs/screenshots/00_login.png`)
+- [x] Mahasiswa: Beranda, Tab Jadwal + KRS Mandiri, KRS Terkunci, Dual-Guard Scanner, Profil / KHS + **Ekspor Excel** (`01`–`05`)
+- [x] Dosen: Beranda, **Proyektor QR 30 Detik**, & **Input Nilai + Ekspor Excel** (`06`–`08`)
+- [x] Admin: Beranda & Titik GPS, **Kelola & Cari Akun**, Tab **Matkul**, **Bulk KRS**, & **Kontrol Kunci KRS** (`09`–`13`)
+- [ ] Contoh file `.xlsx` hasil ekspor dibuka di Excel / WPS / Google Sheets *(opsional)*
+- [ ] Schema Visualizer (ERD 9 Tabel Supabase) *(opsional)*
 
 ### C. Tips Cepat Jika Ditanya Saat Presentasi
 1. **Kenapa cuma 1 fakultas (Fasilkom)?**  
