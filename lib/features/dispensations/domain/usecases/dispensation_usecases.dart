@@ -1,7 +1,7 @@
 import '../entities/dispensation_entity.dart';
 import '../repositories/dispensation_repository.dart';
 
-/// Aturan bisnis pengajuan: alasan jelas, tanggal wajar, lampiran maks. 5 MB.
+/// Aturan bisnis pengajuan: lampiran wajib, alasan jelas, tanggal wajar, ukuran maks. 5 MB.
 class SubmitDispensation {
   static const int maxDocumentBytes = 5 * 1024 * 1024;
 
@@ -27,7 +27,10 @@ class SubmitDispensation {
     }
 
     final bytes = input.documentBytes;
-    if (bytes != null && bytes.length > maxDocumentBytes) {
+    if (bytes == null || bytes.isEmpty) {
+      throw 'Lampiran foto surat bukti (surat dokter/izin) wajib diunggah.';
+    }
+    if (bytes.length > maxDocumentBytes) {
       throw 'Ukuran lampiran maksimal 5 MB.';
     }
     return _repo.submit(input);
@@ -60,6 +63,26 @@ class ReviewDispensation {
     String? note,
   }) =>
       _repo.review(id: id, approve: approve, reviewerId: reviewerId, note: note);
+}
+
+class BatchReviewDispensations {
+  final DispensationRepository _repo;
+  const BatchReviewDispensations(this._repo);
+
+  Future<void> call({
+    required List<String> ids,
+    required bool approve,
+    required String reviewerId,
+    String? note,
+  }) async {
+    if (ids.isEmpty) return;
+    return _repo.reviewBatch(
+      ids: ids,
+      approve: approve,
+      reviewerId: reviewerId,
+      note: note,
+    );
+  }
 }
 
 class GetDispensationDocumentUrl {

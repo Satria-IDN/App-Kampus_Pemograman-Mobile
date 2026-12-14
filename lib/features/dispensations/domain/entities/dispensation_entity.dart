@@ -15,6 +15,10 @@ class DispensationEntity {
   final String status; // pending | approved | rejected
   final String? reviewerNote;
   final String? documentPath;
+  final String? ocrText;
+  final String? ocrSummary;
+  final bool? ocrPassed;
+  final int? systemScore;
   final DateTime? createdAt;
 
   const DispensationEntity({
@@ -31,6 +35,10 @@ class DispensationEntity {
     required this.status,
     this.reviewerNote,
     this.documentPath,
+    this.ocrText,
+    this.ocrSummary,
+    this.ocrPassed,
+    this.systemScore,
     this.createdAt,
   });
 
@@ -56,6 +64,10 @@ class NewDispensation {
   final String reason;
   final Uint8List? documentBytes;
   final String? documentExtension;
+  final String? ocrText;
+  final String? ocrSummary;
+  final bool? ocrPassed;
+  final int? systemScore;
 
   const NewDispensation({
     required this.studentId,
@@ -65,5 +77,9 @@ class NewDispensation {
     required this.reason,
     this.documentBytes,
     this.documentExtension,
+    this.ocrText,
+    this.ocrSummary,
+    this.ocrPassed,
+    this.systemScore,
   });
 }

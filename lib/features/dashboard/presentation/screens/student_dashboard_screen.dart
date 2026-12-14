@@ -1860,6 +1860,8 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       ),
       builder: (_) => DispensationFormSheet(
         studentId: studentId,
+        studentName: widget.user?.name,
+        studentNim: widget.user?.identifierId,
         courses: o.courses
             .map((c) => DispensationCourseOption(id: c.courseId, label: '${c.code} - ${c.name}'))
             .toList(),

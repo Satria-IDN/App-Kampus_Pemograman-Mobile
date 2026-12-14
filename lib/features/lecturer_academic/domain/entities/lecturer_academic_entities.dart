@@ -118,6 +118,7 @@ class LecturerOverview {
   final List<LecturerSessionRecord> sessions; // terbaru dulu
   final int totalStudents; // jumlah mahasiswa unik
   final List<DispensationEntity> pendingDispensations; // menunggu keputusan dosen
+  final Map<String, int> approvedDispensationCounts; // kunci: "studentId|courseId"
 
   const LecturerOverview({
     required this.schedules,
@@ -126,6 +127,7 @@ class LecturerOverview {
     required this.sessions,
     required this.totalStudents,
     this.pendingDispensations = const [],
+    this.approvedDispensationCounts = const {},
   });
 
   List<LecturerSessionRecord> get activeSessions =>

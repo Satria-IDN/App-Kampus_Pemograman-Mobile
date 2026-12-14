@@ -16,6 +16,14 @@ abstract class DispensationRepository {
     String? note,
   });
 
+  /// Memutuskan banyak pengajuan sekaligus (misal: ACC semua yang lolos cek sistem).
+  Future<void> reviewBatch({
+    required List<String> ids,
+    required bool approve,
+    required String reviewerId,
+    String? note,
+  });
+
   /// Tautan sementara untuk melihat lampiran.
   Future<String?> getDocumentUrl(String path);
 }

@@ -46,6 +46,8 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
 
   final DispensationRepositoryImpl _dispensationRepo = DispensationRepositoryImpl();
   late final ReviewDispensation _reviewDispensation = ReviewDispensation(_dispensationRepo);
+  late final BatchReviewDispensations _batchReviewDispensations =
+      BatchReviewDispensations(_dispensationRepo);
   late final GetDispensationDocumentUrl _getDocumentUrl = GetDispensationDocumentUrl(_dispensationRepo);
 
   late final GetSessionRoster _getRoster = GetSessionRoster(SessionRosterRepositoryImpl());
@@ -605,6 +607,11 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
       return;
     }
 
+    final courseScheduleDays = <String, Set<int>>{};
+    for (final s in o.schedules) {
+      courseScheduleDays.putIfAbsent(s.course.id, () => <int>{}).add(s.dayOfWeek);
+    }
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -614,9 +621,17 @@ class _LecturerDashboardScreenState extends State<LecturerDashboardScreen> {
       ),
       builder: (_) => DispensationReviewSheet(
         items: o.pendingDispensations,
+        courseScheduleDays: courseScheduleDays,
+        priorApprovedCounts: o.approvedDispensationCounts,
         onReview: (id, approve, note) => _reviewDispensation(
           id: id,
           approve: approve,
+          reviewerId: lecturerId,
+          note: note,
+        ),
+        onBatchApprove: (ids, note) => _batchReviewDispensations(
+          ids: ids,
+          approve: true,
           reviewerId: lecturerId,
           note: note,
         ),

@@ -55,8 +55,12 @@ class LecturerAcademicRepositoryImpl implements LecturerAcademicRepository {
 
     // Mahasiswa yang dispensasinya disetujui: kunci "matkul|tanggal" -> id mahasiswa
     final approvedByDay = <String, Set<String>>{};
+    // Jumlah dispensasi disetujui per mahasiswa per matkul: kunci "studentId|courseId"
+    final approvedDispensationCounts = <String, int>{};
     for (final d in approved) {
       approvedByDay.putIfAbsent(_dayKey(d.courseId, d.absenceDate), () => <String>{}).add(d.studentId);
+      final countKey = '${d.studentId}|${d.courseId}';
+      approvedDispensationCounts[countKey] = (approvedDispensationCounts[countKey] ?? 0) + 1;
     }
 
     // Nomor pertemuan: urut waktu per mata kuliah
@@ -184,6 +188,7 @@ class LecturerAcademicRepositoryImpl implements LecturerAcademicRepository {
       sessions: sessions,
       totalStudents: allStudents.length,
       pendingDispensations: pending,
+      approvedDispensationCounts: approvedDispensationCounts,
     );
   }
 

@@ -17,14 +17,20 @@ class DispensationRepositoryImpl implements DispensationRepository {
       await _remote.uploadDocument(path, bytes, contentType: _contentType(ext));
     }
 
-    await _remote.insert({
+    final payload = <String, dynamic>{
       'student_id': input.studentId,
       'course_id': input.courseId,
       'absence_date': _dateOnly(input.absenceDate),
       'type': input.type,
       'reason': input.reason.trim(),
       'document_path': path,
-    });
+    };
+    if (input.ocrText != null) payload['ocr_text'] = input.ocrText;
+    if (input.ocrSummary != null) payload['ocr_summary'] = input.ocrSummary;
+    if (input.ocrPassed != null) payload['ocr_passed'] = input.ocrPassed;
+    if (input.systemScore != null) payload['system_score'] = input.systemScore;
+
+    await _remote.insert(payload);
   }
 
   @override
@@ -54,11 +60,26 @@ class DispensationRepositoryImpl implements DispensationRepository {
       );
 
   @override
+  Future<void> reviewBatch({
+    required List<String> ids,
+    required bool approve,
+    required String reviewerId,
+    String? note,
+  }) =>
+      _remote.reviewBatch(
+        ids: ids,
+        status: approve ? 'approved' : 'rejected',
+        reviewerId: reviewerId,
+        note: note,
+      );
+
+  @override
   Future<String?> getDocumentUrl(String path) => _remote.signedUrl(path);
 
   static DispensationEntity _fromRow(Map<String, dynamic> r) {
     final course = r['courses'];
     final student = r['profiles'];
+    final rawOcrPassed = r['ocr_passed'];
     return DispensationEntity(
       id: r['id'].toString(),
       studentId: r['student_id'].toString(),
@@ -73,6 +94,10 @@ class DispensationRepositoryImpl implements DispensationRepository {
       status: (r['status'] ?? 'pending').toString(),
       reviewerNote: r['reviewer_note']?.toString(),
       documentPath: r['document_path']?.toString(),
+      ocrText: r['ocr_text']?.toString(),
+      ocrSummary: r['ocr_summary']?.toString(),
+      ocrPassed: rawOcrPassed is bool ? rawOcrPassed : null,
+      systemScore: (r['system_score'] as num?)?.toInt(),
       createdAt: r['created_at'] == null ? null : DateTime.tryParse(r['created_at'].toString())?.toLocal(),
     );
   }
